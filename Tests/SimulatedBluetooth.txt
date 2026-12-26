@@ -1,0 +1,63 @@
+import Foundation
+import Combine
+protocol CBCentralManagerDelegate {}
+protocol CBPeripheralDelegate {}
+let CBAdvertisementDataLocalNameKey = "name"
+struct CBUUID:Equatable { let string:String; var uuidString:String { string } }
+enum Mode { case write, read, notify, indicate, writeWithoutResponse, withoutResponse, withResponse, poweredOn, unauthorized, active, background }
+class CBCharacteristic {
+    let uuid:CBUUID
+    var value: Data?
+    var properties:Set<Mode> = [.notify,.writeWithoutResponse,.write]
+    weak var service:CBService?
+    var isNotifying = true
+    init(_ name:String){uuid = CBUUID(string:name)}
+}
+class CBService {
+    let uuid:CBUUID
+    var characteristics:[CBCharacteristic]?
+    init(_ prefix:String){
+        uuid = CBUUID(string:prefix+"0")
+        characteristics = [CBCharacteristic(prefix+"1"),CBCharacteristic(prefix+"2")]
+        for c in characteristics! { c.service = self }
+    }
+}
+class CBPeripheral {
+    let identifier = UUID()
+    var name:String? = "Test"
+    var services:[CBService]?
+    weak var delegate:Radio?
+    var writes = [Data]()
+    var canSendWriteWithoutResponse = true
+    func discoverServices(_ x:[CBUUID]?){}
+    func discoverCharacteristics(_ x:[CBUUID]?,for service:CBService){}
+    func readValue(for c:CBCharacteristic){}
+    func setNotifyValue(_ n:Bool,for c:CBCharacteristic){}
+    func writeValue(_ data:Data,for c:CBCharacteristic,type:Mode){writes.append(data)}
+}
+class CBCentralManager {
+    var state:Mode = .poweredOn
+    var connected = [UUID:CBPeripheral]()
+    init(delegate:Fleet,queue:DispatchQueue){}
+    func retrievePeripherals(withIdentifiers ids:[UUID])->[CBPeripheral]{ids.compactMap { connected[$0] }}
+    func connect(_ p:CBPeripheral){connected[p.identifier] = p}
+    func cancelPeripheralConnection(_ p:CBPeripheral){connected[p.identifier] = nil}
+    func scanForPeripherals(withServices:[CBUUID]?){}
+    func stopScan(){}
+}
+class BatteryLink {
+    var receive:((String)->Void)?
+    var data = [String:Any]()
+    func start(){}
+    func publish(_ data:[String:Any]){self.data = data}
+}
+enum UIBackgroundTaskIdentifier { case invalid }
+class UIApplication {
+    static let shared = UIApplication()
+    let applicationState:Mode = .active
+    func beginBackgroundTask(withName:String,expirationHandler:()->Void)->UIBackgroundTaskIdentifier{.invalid}
+    func endBackgroundTask(_ id:UIBackgroundTaskIdentifier){}
+}
+let sandboxRoot = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appending(path:UUID().uuidString)
+let prefs = UserDefaults(suiteName:"WireBAT-Test-"+sandboxRoot.lastPathComponent)!
+extension Set where Element == Mode { var rawValue:Int { 0 } }

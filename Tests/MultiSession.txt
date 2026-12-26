@@ -1,0 +1,141 @@
+let hub = Fleet()
+func attach(_ brand:Brand) -> (CBPeripheral,CBCharacteristic) {
+    let p = CBPeripheral()
+    hub.page = "add"
+    hub.selectPage()
+    hub.scanner.connect(p,as:brand)
+    hub.centralManager(hub.central,didConnect:p)
+    let svc = CBService(brand == .redodo ? "FFE" : "FF0")
+    p.services = [svc]
+    p.delegate!.peripheral(p,didDiscoverCharacteristicsFor:svc,error:nil)
+    assert(p.writes.count == 1)
+    return (p,svc.characteristics![0])
+}
+func deliver(_ d:Data, to pair:(CBPeripheral,CBCharacteristic)) {
+    pair.1.value = d
+    pair.0.delegate!.peripheral(pair.0,didUpdateValueFor:pair.1,error:nil)
+}
+let truck = attach(.redodo), left = attach(.epoch), right = attach(.epoch)
+assert(hub.sessions.count == 3 && hub.central.connected.count == 3)
+let capture = truck.0.delegate!.field
+capture.start(truck.0.identifier,title:"Test")
+for n in 0...40 { capture.add("MARK "+String(n)) }
+deliver(live.prefix(37),to:truck)
+deliver(base.prefix(10),to:left)
+deliver(frameForTest(3,bigPayload),to:right)
+hub.page = truck.0.identifier.uuidString
+hub.selectPage()
+deliver(base.dropFirst(10),to:left)
+deliver(cellsFrame,to:right)
+deliver(live.dropFirst(37),to:truck)
+deliver(cellsFrame,to:left)
+assert(hub.watch.data["charge"] as? String == "99%")
+assert(left.0.delegate!.epoch?.full == 100 && right.0.delegate!.epoch?.full == 200)
+assert(truck.0.delegate!.sample?.percent == 99)
+capture.stop()
+let reopened = FieldLog()
+let savedFile = reopened.files(truck.0.identifier).first!
+let contents = try! String(contentsOf:savedFile,encoding:.utf8)
+assert(contents.contains("MARK 0") && contents.contains("MARK 40") && contents.contains("RX ") && contents.contains("SOC=99") && contents.contains("fault="))
+assert(reopened.files(left.0.identifier).isEmpty)
+reopened.remove(savedFile)
+assert(reopened.files(truck.0.identifier).isEmpty)
+print("Field log round trip passed")
+hub.page = "add"; hub.selectPage()
+RunLoop.main.run(until:Date().addingTimeInterval(5.3))
+assert(truck.0.writes.count == 2 && left.0.writes.count == 3 && right.0.writes.count == 3)
+for (device,_) in [truck,left,right] {
+    let session = device.delegate!
+    assert(session.auto && session.waiting && session.logs.count == 1)
+    assert(session.logs[device.identifier]?.count == 1)
+}
+left.0.delegate!.disconnect()
+assert(hub.central.connected.count == 2 && truck.0.delegate!.auto && right.0.delegate!.auto)
+deliver(live,to:truck)
+deliver(base,to:right)
+deliver(cellsFrame,to:right)
+assert(truck.0.delegate!.logs[truck.0.identifier]?.count == 2)
+assert(right.0.delegate!.logs[right.0.identifier]?.count == 2)
+hub.forget(hub.records.first { $0.id == left.0.identifier }!)
+assert(hub.sessions.count == 2)
+let restarted = Fleet()
+assert(restarted.sessions[truck.0.identifier]?.logs[truck.0.identifier]?.count == 2)
+assert(restarted.sessions[right.0.identifier]?.logs[right.0.identifier]?.count == 2)
+let elitePack = attach(.elite)
+assert(elitePack.0.writes == [EliteReading.request])
+deliver(eliteDemo(false).prefix(19),to:elitePack)
+truck.0.delegate!.request()
+deliver(live,to:truck)
+deliver(eliteDemo(false).dropFirst(19),to:elitePack)
+assert(elitePack.0.delegate!.elite?.volts == 13.2)
+assert(elitePack.0.delegate!.logs[elitePack.0.identifier]?.count == 1)
+assert(hub.watch.data["charge"] as? String == "76%")
+assert(hub.central.connected.count == 3)
+print("Concurrent Elite, JBD and Redodo PASS")
+let controller = truck.0.delegate!
+let packID = truck.0.identifier
+let n = truck.0.writes.count
+controller.changeDischarge(packID,to:false)
+assert(truck.0.writes.count == n)
+truck.0.name = "R-12100DBHA90-test"
+controller.firmware = "6.1.2"
+controller.changeDischarge(packID,to:false)
+assert(truck.0.writes.last == Data([0,0,4,1,13,85,170,17]))
+controller.changeDischarge(packID,to:false)
+assert(truck.0.writes.count == n+1)
+deliver(Data([0,0,5,1,141,85,170,0,146]),to:truck)
+assert(controller.waiting)
+var offFrame = Data(live.dropLast())
+offFrame[68] = 128
+offFrame[70] = 1
+offFrame.append(offFrame.reduce(UInt8(0),&+))
+deliver(offFrame,to:truck)
+assert(controller.sample?.dischargeEnabled == false && controller.sample?.reserveEnabled == false)
+assert(controller.controlMessage?.contains("disabled") == true)
+controller.changeDischarge(packID,to:true)
+assert(truck.0.writes.last == Data([0,0,4,1,12,85,170,16]))
+deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
+deliver(live,to:truck)
+assert(controller.controlMessage?.contains("enabled") == true)
+assert(controller.sample?.reserveEnabled == true)
+print("Discharge round trip PASS")
+for target in [false,true] {
+    let before = truck.0.writes.count
+    controller.changeDischarge(packID,to:target,reserve:true)
+    let expected:Data = target ? Data([0,0,8,1,25,85,170,170,170,170,170,201]) : Data([0,0,8,1,25,85,170,85,85,85,85,117])
+    assert(truck.0.writes.last == expected && truck.0.writes.count == before+1)
+    deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
+    assert(!controller.waiting)
+    deliver(Data([0,0,5,1,153,85,170,0,158]),to:truck)
+    assert(controller.waiting)
+    var next = Data(live.dropLast())
+    next[70] = target ? 33 : 1
+    next.append(next.reduce(UInt8(0),&+))
+    deliver(next,to:truck)
+    assert(controller.controlMessage == (target ? "Reserve enabled · confirmed" : "Reserve disabled · confirmed"))
+}
+print("Reserve round trip and unrelated ACK rejection PASS")
+for (discharge,reserve,expected) in [(128,97,"Cutoff"),(0,225,"Recovery"),(0,65,"Unknown")] {
+    var frame = Data(live.dropLast())
+    frame[68] = UInt8(discharge)
+    frame[70] = UInt8(reserve)
+    frame.append(frame.reduce(UInt8(0),&+))
+    controller.sample = PackSample(frame)
+    assert(controller.sample?.outputState == expected)
+    assert(!controller.canSwitch(packID))
+    let before = truck.0.writes.count
+    controller.changeDischarge(packID,to:discharge != 0)
+    assert(before == truck.0.writes.count)
+}
+print("Cutoff, recovery and unknown state lockouts PASS")
+try FileManager.default.removeItem(at:sandboxRoot)
+prefs.removePersistentDomain(forName:"WireBAT-Test-"+sandboxRoot.lastPathComponent)
+print("Three simultaneous simulated controllers, split replies, timer, watch selection, disconnect, forget and reload PASS")
+
+var tracker = PacketTrack()
+for n in 0...320 { tracker.ingest("2026-12-26T20:28:06.043Z TX FFE2 00 00 04 01 13 55 AA 17") }
+tracker.ingest("2026-12-26T20:28:06.043Z RX FFE1 00 00 05 01 99 55 AA 00 00")
+assert(tracker.events.isEmpty && tracker.sent == 321 && tracker.received == 1)
+tracker.ingest("2026-12-26T20:28:06.043Z MARK Event")
+assert(tracker.events.count == 1 && tracker.entries.count == 300)
+print("Tracker limits, markers and bad checksum PASS")

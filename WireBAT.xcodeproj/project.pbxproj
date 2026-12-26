@@ -1,0 +1,460 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0E8DECABFBBE68EE2AC42EFA /* WireBAT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E5BF256B5D55063E96A177 /* WireBAT.swift */; };
+		158E9C04E5EDB622727A7AB6 /* WatchAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A7C3D84AC31619218B92415C /* WatchAssets.xcassets */; };
+		349B9AD53322313E769BEE6F /* History.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B52755E2C15397B46FC0335 /* History.swift */; };
+		36085313886E61250A24D373 /* Signal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C1D3D68FA55075680DDFA9 /* Signal.swift */; };
+		446E079389F92DA57724DB68 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B394D6A05D93E348CE6C676E /* Diagnostics.swift */; };
+		44A22212976E57A7CFAA1075 /* Watch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F54E8E0B0118BAA6E70F2994 /* Watch.swift */; };
+		601B0A73047AA910D13C5089 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 65709DEC32ED2FF83EB2B3DC /* Assets.xcassets */; };
+		6ADC585C9CB59D3F54FCB170 /* Trends.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */; };
+		80C7444132872F1CD6072DBA /* WireBATWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		DCCD154057DE4BCA45B95181 /* BatterySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E83306FB6CBA214D93B7168 /* BatterySettings.swift */; };
+		E68057A8D2EC03BF79AE2480 /* Signal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C1D3D68FA55075680DDFA9 /* Signal.swift */; };
+		F76C181BAF105AA7074EB01A /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7ABF37FCCD0F8ED101DB6A /* Fleet.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		60CB2F9B9872B08E5F7A59D7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 506D4F665E6EDE0C8EC66E04 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CDD5168B25900EE3541BB59C;
+			remoteInfo = WireBATWatch;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		3A438A911E58183CEF1D6829 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				80C7444132872F1CD6072DBA /* WireBATWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		05C1D3D68FA55075680DDFA9 /* Signal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Signal.swift; sourceTree = "<group>"; };
+		25E5BF256B5D55063E96A177 /* WireBAT.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireBAT.swift; sourceTree = "<group>"; };
+		284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WireBATWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2B52755E2C15397B46FC0335 /* History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = History.swift; sourceTree = "<group>"; };
+		5E83306FB6CBA214D93B7168 /* BatterySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatterySettings.swift; sourceTree = "<group>"; };
+		65709DEC32ED2FF83EB2B3DC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		88AA8B7C2035B17230ECF58C /* WireBAT.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WireBAT.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7C3D84AC31619218B92415C /* WatchAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WatchAssets.xcassets; sourceTree = "<group>"; };
+		B394D6A05D93E348CE6C676E /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
+		BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trends.swift; sourceTree = "<group>"; };
+		F54E8E0B0118BAA6E70F2994 /* Watch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Watch.swift; sourceTree = "<group>"; };
+		FE7ABF37FCCD0F8ED101DB6A /* Fleet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fleet.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		6ACF6F590FF6B0233E0091BA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				88AA8B7C2035B17230ECF58C /* WireBAT.app */,
+				284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		9E98130BF7D2C8CDC6A27E9B = {
+			isa = PBXGroup;
+			children = (
+				65709DEC32ED2FF83EB2B3DC /* Assets.xcassets */,
+				5E83306FB6CBA214D93B7168 /* BatterySettings.swift */,
+				B394D6A05D93E348CE6C676E /* Diagnostics.swift */,
+				FE7ABF37FCCD0F8ED101DB6A /* Fleet.swift */,
+				2B52755E2C15397B46FC0335 /* History.swift */,
+				05C1D3D68FA55075680DDFA9 /* Signal.swift */,
+				BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */,
+				F54E8E0B0118BAA6E70F2994 /* Watch.swift */,
+				A7C3D84AC31619218B92415C /* WatchAssets.xcassets */,
+				25E5BF256B5D55063E96A177 /* WireBAT.swift */,
+				6ACF6F590FF6B0233E0091BA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B15A40178F2F0C4144FF356E /* WireBAT */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C7F42B9B64FCE08FDF61634F /* Build configuration list for PBXNativeTarget "WireBAT" */;
+			buildPhases = (
+				41000FFC13D32315373624C5 /* Sources */,
+				AF74534B1333CB9F6889A0EE /* Resources */,
+				3A438A911E58183CEF1D6829 /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4CF9417F3BEBF96BACF44D8F /* PBXTargetDependency */,
+			);
+			name = WireBAT;
+			packageProductDependencies = (
+			);
+			productName = WireBAT;
+			productReference = 88AA8B7C2035B17230ECF58C /* WireBAT.app */;
+			productType = "com.apple.product-type.application";
+		};
+		CDD5168B25900EE3541BB59C /* WireBATWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D3BDB6A4376BCECE0499D06A /* Build configuration list for PBXNativeTarget "WireBATWatch" */;
+			buildPhases = (
+				2713251BB8E054583594C162 /* Sources */,
+				DD71DC32320A99EF8E3BDE8D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WireBATWatch;
+			packageProductDependencies = (
+			);
+			productName = WireBATWatch;
+			productReference = 284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		506D4F665E6EDE0C8EC66E04 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					B15A40178F2F0C4144FF356E = {
+						DevelopmentTeam = KTV9W3H439;
+					};
+					CDD5168B25900EE3541BB59C = {
+						DevelopmentTeam = KTV9W3H439;
+					};
+				};
+			};
+			buildConfigurationList = CF384C685984B73B31DD1A80 /* Build configuration list for PBXProject "WireBAT" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 9E98130BF7D2C8CDC6A27E9B;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 6ACF6F590FF6B0233E0091BA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B15A40178F2F0C4144FF356E /* WireBAT */,
+				CDD5168B25900EE3541BB59C /* WireBATWatch */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AF74534B1333CB9F6889A0EE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				601B0A73047AA910D13C5089 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD71DC32320A99EF8E3BDE8D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				158E9C04E5EDB622727A7AB6 /* WatchAssets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2713251BB8E054583594C162 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E68057A8D2EC03BF79AE2480 /* Signal.swift in Sources */,
+				44A22212976E57A7CFAA1075 /* Watch.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		41000FFC13D32315373624C5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DCCD154057DE4BCA45B95181 /* BatterySettings.swift in Sources */,
+				446E079389F92DA57724DB68 /* Diagnostics.swift in Sources */,
+				F76C181BAF105AA7074EB01A /* Fleet.swift in Sources */,
+				349B9AD53322313E769BEE6F /* History.swift in Sources */,
+				36085313886E61250A24D373 /* Signal.swift in Sources */,
+				6ADC585C9CB59D3F54FCB170 /* Trends.swift in Sources */,
+				0E8DECABFBBE68EE2AC42EFA /* WireBAT.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4CF9417F3BEBF96BACF44D8F /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = CDD5168B25900EE3541BB59C /* WireBATWatch */;
+			targetProxy = 60CB2F9B9872B08E5F7A59D7 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		05279DB3E4D718C8311F63AB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		19DCC5E9651CA3E6A9387241 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 21;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Find nearby battery controllers and read battery information locally.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.12.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		2906C286899A8B83AB91CEF2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CURRENT_PROJECT_VERSION = 21;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "Find nearby battery controllers and read battery information locally.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.12.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		2BF694D5AF5E3AAB0065F9F1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 21;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = WireBAT;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wireproof.wirebat;
+				MARKETING_VERSION = 0.12.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
+		9B2AAF4C6620A3C165E8629E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		D825B5028E7ECCBE1891BA9C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CURRENT_PROJECT_VERSION = 21;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = WireBAT;
+				INFOPLIST_KEY_WKApplication = YES;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wireproof.wirebat;
+				MARKETING_VERSION = 0.12.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.watchkitapp;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		C7F42B9B64FCE08FDF61634F /* Build configuration list for PBXNativeTarget "WireBAT" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2906C286899A8B83AB91CEF2 /* Debug */,
+				19DCC5E9651CA3E6A9387241 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		CF384C685984B73B31DD1A80 /* Build configuration list for PBXProject "WireBAT" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				05279DB3E4D718C8311F63AB /* Debug */,
+				9B2AAF4C6620A3C165E8629E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D3BDB6A4376BCECE0499D06A /* Build configuration list for PBXNativeTarget "WireBATWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D825B5028E7ECCBE1891BA9C /* Debug */,
+				2BF694D5AF5E3AAB0065F9F1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 506D4F665E6EDE0C8EC66E04 /* Project object */;
+}

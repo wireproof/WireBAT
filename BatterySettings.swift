@@ -1,0 +1,113 @@
+import SwiftUI
+import CoreBluetooth
+
+struct BatterySettings: View {
+    @ObservedObject var radio: Radio
+    let item: BatteryRecord
+    @Binding var ampLimit: Int
+    @State private var rating = ""
+    @State private var limitEntry = ""
+    @AppStorage("useCelsius") private var celsius = false
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    private var device: CBPeripheral? {
+        radio.active?.identifier == item.id ? radio.active : nil
+    }
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    TextField("Battery name",text:$name).textInputAutocapitalization(.words)
+                        .autocorrectionDisabled().onChange(of:name) { _,v in
+                            if v.count > 40 { name = String(v.prefix(40)) }
+                        }
+                } header: { Text("Battery name") } footer: { Text("Saved on this iPhone · Up to 40 characters") }
+                Section("Display") {
+                    Picker("Temperature",selection:$celsius) {
+                        Text("Fahrenheit °F").tag(false)
+                        Text("Celsius °C").tag(true)
+                    }.pickerStyle(.segmented)
+                }
+                Section {
+                    HStack {
+                        Text("Continuous limit")
+                        Spacer()
+                        TextField("Amps",text:$limitEntry).keyboardType(.numberPad)
+                            .multilineTextAlignment(.trailing).frame(width:78)
+                            .onChange(of:limitEntry) { _,v in
+                                if let n = Int(v), (1...9999).contains(n) { ampLimit = n }
+                            }
+                        Text("A").foregroundStyle(.secondary)
+                    }
+                    if !(1...9999).contains(Int(limitEntry) ?? 0) {
+                        Text("Enter 1–9999 A. The scale remains at \(ampLimit) A.").foregroundStyle(startOrange)
+                    }
+                } header: { Text("Current chart") } footer: {
+                    Text("Manual scale for this pack. Defaults to 100 A. Use the continuous BMS rating. Cranking ratings are short bursts. This setting only changes the chart.")
+                }
+                if item.brand == .elite {
+                    Section {
+                        TextField("Rated capacity in Ah",text:$rating).keyboardType(.numberPad)
+                            .onChange(of:rating) { _,value in
+                                if value.isEmpty { UserDefaults.standard.removeObject(forKey:"ratedAh." + item.id.uuidString) }
+                                else if let ah = Int(value), (1...10000).contains(ah) {
+                                    UserDefaults.standard.set(Double(ah),forKey:"ratedAh." + item.id.uuidString)
+                                }
+                            }
+                    } header: { Text("Capacity · Ah") } footer: {
+                        Text("Use the capacity on this pack’s label to estimate remaining Ah. Clear to disable.")
+                    }
+                }
+                Section("Bluetooth connection") {
+                    LabeledContent("Controller",value:item.brand.title)
+                    LabeledContent("Status",value:device == nil ? "Disconnected" : radio.status)
+                    if let device {
+                        LabeledContent("Bluetooth name",value:device.name ?? "Unavailable")
+                        if !radio.firmware.isEmpty { LabeledContent("Firmware",value:radio.firmware) }
+                        LabeledContent("Notifications",value:radio.notificationState)
+                        LabeledContent("Recording",value:radio.auto ? "5 s target" : "Off")
+                    }
+                    if let point = radio.logs[item.id]?.last {
+                        LabeledContent("Last reading",value:point.date.formatted(date:.numeric,time:.standard))
+                    }
+                    VStack(alignment:.leading,spacing:5) {
+                        Text("Peripheral ID")
+                        Text(item.id.uuidString).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    }
+                }
+                Section {
+                    NavigationLink {
+                        DiagnosticsView(radio:radio,log:radio.field,item:item)
+                    } label: { Label("Diagnostics",systemImage:"waveform.path.ecg") }
+                }
+                if radio.traceID == item.id {
+                    Section("Bluetooth details") {
+                        ShareLink(item:radio.report) { Label("Share Bluetooth test",systemImage:"square.and.arrow.up") }
+                        DisclosureGroup("Services and characteristics") {
+                            Text(radio.details.sorted().joined(separator:"\n")).font(.caption2.monospaced()).textSelection(.enabled)
+                            ShareLink("Share service IDs",item:radio.details.sorted().joined(separator:"\n"))
+                        }
+                        if !radio.response.isEmpty {
+                            DisclosureGroup("Last response") {
+                                Text(radio.response).font(.caption2.monospaced()).textSelection(.enabled)
+                                ShareLink("Share last response",item:radio.response)
+                            }
+                        }
+                    }
+                }
+                Text("WireBAT " + (Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? ""))
+                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth:.infinity).listRowBackground(Color.clear)
+            }.navigationTitle("Battery settings").navigationBarTitleDisplayMode(.inline)
+             .toolbar {
+                ToolbarItem(placement:.confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+             }
+        }.onAppear { name = item.name
+             limitEntry = String(ampLimit)
+             let ah = UserDefaults.standard.integer(forKey:"ratedAh." + item.id.uuidString)
+             rating = ah > 0 ? String(ah) : "" }
+         .onDisappear { if name != item.name { radio.rename(item,name) } }
+         .presentationDragIndicator(.visible)
+    }
+}
