@@ -43,8 +43,9 @@ struct PacketTrack {
                     important = true
                     switch bytes[4] {
                     case 0x99: title = "Reserve reply · check next status"
-                    case 0x98: title = "Possible override reply · check next status"
-                    case 0x8c,0x8d: title = "Discharge reply · check next status"
+                    case 0x98: title = bytes[7] == 0 ? "Emergency discharge reply · verify output" : "Emergency discharge reply · unexpected result"
+                    case 0x8c: title = "Discharge ON reply · verify output"
+                    case 0x8d: title = "Discharge OFF reply · verify output"
                     default: title = String(format:"Short reply · %02X",bytes[4])
                     }
                 } else if bytes.count == 105 {
@@ -192,7 +193,7 @@ struct DiagnosticsView: View {
                 Text(radio.status).foregroundStyle(.secondary)
                 if log.current == nil {
                     Button {
-                        log.start(item.id,title:"WireBAT 0.12.0 (21) • " + item.brand.rawValue + " • " + item.name)
+                        log.start(item.id,title:"WireBAT 0.12.1 (22) • " + item.brand.rawValue + " • " + item.name)
                         log.add(radio.status)
                         if radio.traceID == item.id {
                             log.add("Firmware " + radio.firmware)

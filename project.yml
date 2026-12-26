@@ -19,8 +19,8 @@ targets:
       INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Find nearby battery controllers and read battery information locally."
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-      CURRENT_PROJECT_VERSION: 21
-      MARKETING_VERSION: "0.12.0"
+      CURRENT_PROJECT_VERSION: 22
+      MARKETING_VERSION: "0.12.1"
       SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1"
     dependencies:
@@ -39,7 +39,7 @@ targets:
       INFOPLIST_KEY_CFBundleDisplayName: WireBAT
       INFOPLIST_KEY_WKApplication: YES
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.wireproof.wirebat
-      CURRENT_PROJECT_VERSION: 21
-      MARKETING_VERSION: "0.12.0"
+      CURRENT_PROJECT_VERSION: 22
+      MARKETING_VERSION: "0.12.1"
       SWIFT_VERSION: "5.0"
       SKIP_INSTALL: YES

@@ -351,7 +351,9 @@ private struct ChargeCard: View {
                     .alert(fresh ? "Emergency override · Redodo only" : "Last recorded status",isPresented:$showState) {
                         Button("Done",role:.cancel) {}
                     } message: {
-                        Text((sample.redodo?.outputDetail ?? "") + " Emergency override requires Redodo.")
+                        Text((fresh && sample.redodo?.hasFreshCutoff(at:tick.date) == true
+                              ? "BMS cutoff detected. The cause is unknown."
+                              : "No fresh BMS cutoff confirmed.") + " Voltage alone cannot confirm protection. Emergency discharge is available only in Redodo.")
                     }
                 }
             }
@@ -368,44 +370,85 @@ private struct RedodoSwitches: View {
     @ObservedObject var radio: Radio
     let id: UUID
     let connected: Bool
-    @State private var intent:Bool?
-    @State private var reserveIntent:Bool?
+    @Environment(\.scenePhase) private var phase
+    private struct Intent {
+        let reserve: Bool
+        let target: Bool
+        let expires: Date
+    }
+    @State private var pending: Intent?
+    private func control(_ reserve: Bool, state: Bool?, now: Date) -> some View {
+        let title = reserve ? "Power reserve" : "Discharge"
+        let color = reserve ? Color.cyan : lime
+        let ready = connected && phase == .active && state != nil && radio.canSwitch(id)
+        let shape = RoundedRectangle(cornerRadius:15)
+        return Group {
+            if let action = pending, action.reserve == reserve, action.expires > now, state == !action.target {
+                VStack(spacing:7) {
+                    Text(title).font(.caption).foregroundStyle(.secondary)
+                    Text(action.target ? "Turn on?" : "Turn off?").font(.headline)
+                    HStack(spacing:10) {
+                        Button { pending = nil } label: {
+                            Image(systemName:"xmark").frame(maxWidth:.infinity,minHeight:44)
+                                .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+                        }.accessibilityLabel("Cancel " + title)
+                        Button {
+                            guard ready, action.expires > Date(), pending?.expires == action.expires else { return }
+                            pending = nil
+                            radio.changeDischarge(id,to:action.target,reserve:reserve)
+                        } label: {
+                            Image(systemName:"checkmark").foregroundStyle(action.target ? lime : Color.red)
+                                .frame(maxWidth:.infinity,minHeight:44)
+                                .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
+                        }.disabled(!ready).accessibilityLabel("Confirm " + title + (action.target ? " on" : " off"))
+                    }.font(.system(size:18,weight:.bold)).buttonStyle(.plain)
+                }.padding(10).frame(maxWidth:.infinity,minHeight:112)
+                    .background(surface,in:shape).overlay(shape.stroke(action.target ? lime.opacity(0.5) : Color.red.opacity(0.55)))
+            } else {
+                Button {
+                    guard ready, let state else { return }
+                    pending = Intent(reserve:reserve,target:!state,expires:Date().addingTimeInterval(12))
+                } label: {
+                    VStack(spacing:7) {
+                        Image(systemName:reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color)
+                        Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(state.map { $0 ? "ON" : "OFF" } ?? "Waiting").font(.caption.bold()).foregroundStyle(color)
+                    }.padding(10).frame(maxWidth:.infinity,minHeight:112)
+                        .background(surface,in:shape).overlay(shape.fill(color.opacity(0.045)))
+                        .overlay(shape.stroke(color.opacity(0.28))).contentShape(shape)
+                }.buttonStyle(.plain).disabled(!ready).accessibilityHint("Requires confirmation")
+            }
+        }.onChange(of:state) { _,_ in if pending?.reserve == reserve { pending = nil } }
+    }
     var body: some View {
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     let r = connected && radio.active?.identifier == id ? radio.sample : nil
                     let fresh = r.map { (0...10).contains(tick.date.timeIntervalSince($0.date)) } ?? false
                     VStack(alignment:.leading,spacing:12) {
                         Text("DEVICE CONTROLS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
+                        if fresh, let event = radio.emergencyEvent {
+                            Label(event,systemImage:"bolt.shield.fill").font(.subheadline).foregroundStyle(startOrange)
+                        }
                         if fresh, let reading = r, !reading.ordinaryOutput {
                             LabeledContent("Output",value:reading.outputState).foregroundStyle(startOrange)
                             Text(reading.outputDetail).font(.caption)
                         }
-                        if fresh, let on = r?.dischargeEnabled {
-                            Toggle(isOn:Binding(get:{on},set:{intent = $0})) { Label("Discharge",systemImage:"bolt.horizontal.fill") }
-                                .tint(lime).disabled(!radio.canSwitch(id))
-                        } else { LabeledContent("Discharge",value:"Awaiting reading") }
-                        Divider()
-                        if fresh, let on = r?.reserveEnabled {
-                            Toggle(isOn:Binding(get:{on},set:{reserveIntent = $0})) { Label("Power reserve",systemImage:"battery.25percent") }
-                                .tint(lime).disabled(!radio.canSwitch(id))
-                                .alert("Change power reserve on " + (radio.active?.name ?? "battery") + "?",isPresented:Binding(get:{reserveIntent != nil},set:{if !$0 {reserveIntent = nil}}),presenting:reserveIntent) { target in
-                                    Button(target ? "Enable reserve" : "Disable reserve",role:.destructive) { radio.changeDischarge(id,to:target,reserve:true) }
-                                    Button("Cancel",role:.cancel) {}
-                                } message: { target in
-                                    Text("Engine off, loads and chargers disconnected. " + (target ? "Reserve can interrupt output at about 25%." : "Starting capacity will no longer be reserved."))
-                                }
-                        } else { LabeledContent("Power reserve",value:"Awaiting reading") }
+                        HStack(spacing:10) {
+                            control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date)
+                            control(true,state:fresh ? r?.reserveEnabled : nil,now:tick.date)
+                        }
+                        if let action = pending, tick.date < action.expires {
+                            Text("Engine off. Disconnect loads and chargers. " + (action.reserve ? (action.target ? "Reserve can interrupt output near 25%." : "Starting capacity will no longer be reserved.") : (action.target ? "This can energize the terminals." : "This interrupts output.")))
+                                .font(.caption).foregroundStyle(startOrange)
+                        }
                         Text(radio.controlMessage ?? (radio.canSwitch(id) ? "Confirm each change with all loads disconnected." : "Locked until the supported pack is idle, above 25% and clear of warnings."))
                             .font(.caption).foregroundStyle(.secondary)
                     }.card()
                 }
-                .alert("Change discharge on " + (radio.active?.name ?? "battery") + "?",isPresented:Binding(get:{intent != nil},set:{if !$0 {intent = nil}}),presenting:intent) { target in
-                    Button(target ? "Enable output" : "Cut output",role:.destructive) { radio.changeDischarge(id,to:target) }
-                    Button("Cancel",role:.cancel) {}
-                } message: { target in
-                    Text("Only proceed with the engine off and all loads and chargers disconnected. " + (target ? "This can energize the terminals." : "This interrupts battery power."))
-                }
-            
+                .onDisappear { pending = nil }
+                .onChange(of:phase) { _,_ in pending = nil }
+                .onChange(of:connected) { _,_ in pending = nil }
+                .onChange(of:id) { _,_ in pending = nil }
     }
 }
 
@@ -745,7 +788,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var trace: [String] = []
     private var command: UInt8 = 3
     var report: String {
-        (["WireBAT 0.12.0 (21) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
+        (["WireBAT 0.12.1 (22) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
     }
     func logPacket(_ label: String, _ data: Data) {
         let hex = data.prefix(256).map { String(format:"%02X",$0) }.joined(separator:" ")
@@ -785,6 +828,25 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var status = "Checking Bluetooth" { didSet { field.add(status); syncWatch() } }
     @Published var devices: [CBPeripheral] = []
     @Published var controlMessage:String?
+    @Published private(set) var emergencyEvent:String?
+    private var emergencyReplyAt:Date?
+    private var cutoffBeforeReply:Double?
+    private func observeEmergencyReply() {
+        let now = Date()
+        cutoffBeforeReply = sample.flatMap {
+            $0.hasFreshCutoff(at:now) ? $0.output : nil
+        }
+        emergencyReplyAt = now
+        emergencyEvent = "Emergency discharge reply received. Checking output…"
+        field.add(emergencyEvent!)
+        DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
+            guard let self, self.emergencyReplyAt == now else { return }
+            self.emergencyReplyAt = nil
+            self.emergencyEvent = "Emergency discharge reply received. Output unconfirmed."
+            self.field.add(self.emergencyEvent!)
+        }
+        if !waiting && pendingSwitch == nil { request() }
+    }
     private var pendingSwitch:(token:UUID,target:Bool,reserve:Bool)?
     private var acknowledged = false
     func canSwitch(_ id:UUID) -> Bool {
@@ -825,6 +887,9 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     @Published var active: CBPeripheral? {
         didSet {
+            emergencyReplyAt = nil
+            emergencyEvent = nil
+            cutoffBeforeReply = nil
             controlMessage = pendingSwitch == nil ? nil : "Disconnected during change. Verify output."
             pendingSwitch = nil
             epoch = nil
@@ -1121,6 +1186,15 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     private func saveRedodo(_ value:PackSample, from p:CBPeripheral, bytes:Data) {
             recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.percent,volts:value.volts,amps:value.amps))
             field.add("Redodo cellC=\(value.celsius) board=\(value.board) cells=\(value.cells) protection=\(value.protection) fault=\(value.fault) balance=\(value.balance) output=\(value.output)")
+            if let reply = emergencyReplyAt, (0...10).contains(value.date.timeIntervalSince(reply)),
+               let previous = cutoffBeforeReply, value.outputState == "Recovery", value.protection == 0, value.fault == 0,
+               value.output > previous {
+                emergencyReplyAt = nil
+                emergencyEvent = String(format:"Emergency discharge · output %.2f → %.2f V",previous,value.output)
+                field.add(emergencyEvent!)
+            } else if emergencyReplyAt == nil && value.outputState != "Recovery" {
+                emergencyEvent = nil
+            }
             if let pendingSwitch, acknowledged, value.ordinaryOutput, value.fault == 0, value.protection == 0, (pendingSwitch.reserve ? value.reserveEnabled : value.dischargeEnabled) == pendingSwitch.target {
                 controlMessage = (pendingSwitch.reserve ? "Reserve" : "Discharge") + (pendingSwitch.target ? " enabled · confirmed" : " disabled · confirmed")
                 self.pendingSwitch = nil
@@ -1187,6 +1261,10 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         if p === active, brand == .redodo, c === input, error == nil, let data = c.value,
            data.count == 9, data.starts(with:[0,0,5,1]), data.dropLast().reduce(UInt8(0),&+) == data.last {
             let b = Array(data)
+            if data == Data([0,0,5,1,0x98,0x55,0xaa,0,0x9d]) {
+                observeEmergencyReply()
+                return
+            }
             if let pendingSwitch, !acknowledged, b[4] == (pendingSwitch.reserve ? 0x99 : (pendingSwitch.target ? 0x8c : 0x8d)),
                b[5] == 0x55, b[6] == 0xaa, b[7] == 0 {
                 acknowledged = true
@@ -1251,16 +1329,21 @@ struct PackSample: Codable {
         switch (outputByte, reserveByte) {
         case (0x80,0x61): return "Cutoff"
         case (0,0xe1): return "Recovery"
+        case (0x80,0xe1): return "Off after recovery"
         case (0x80,0x21), (0x80,1): return "Off"
         case (0,0x21), (0,1): return "On"
         default: return "Unknown"
         }
     }
+    func hasFreshCutoff(at now:Date) -> Bool {
+        outputState == "Cutoff" && (0...10).contains(now.timeIntervalSince(date))
+    }
     var ordinaryOutput: Bool { outputState == "On" || outputState == "Off" }
     var outputDetail: String {
         switch outputState {
         case "Cutoff": return "Output cutoff detected. The cause is unknown. Check Redodo for controller warnings."
-        case "Recovery": return "Matches the status observed after Emergency Discharge. Duration and cause are unknown."
+        case "Recovery": return "This flag can persist after discharge changes. It does not confirm an active override."
+        case "Off after recovery": return "Discharge is off. The recovery flag is still set."
         case "Off": return "Matches manual discharge off. Power reserve is reported separately."
         case "On": return "Discharge enabled. The reserve setting alone does not indicate a cutoff."
         default: return "Unrecognized controller state. Check the latest reading in Redodo."

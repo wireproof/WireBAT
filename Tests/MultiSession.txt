@@ -128,6 +128,34 @@ for (discharge,reserve,expected) in [(128,97,"Cutoff"),(0,225,"Recovery"),(0,65,
     assert(before == truck.0.writes.count)
 }
 print("Cutoff, recovery and unknown state lockouts PASS")
+func eventFrame(_ output:Int,_ flag:Int,_ reserve:Int) -> Data {
+    var bytes = Data(live.dropLast())
+    bytes[68] = UInt8(flag)
+    bytes[70] = UInt8(reserve)
+    bytes[8] = UInt8(output & 255)
+    bytes[9] = UInt8(output >> 8)
+    bytes.append(bytes.reduce(UInt8(0),&+))
+    return bytes
+}
+controller.sample = PackSample(eventFrame(580,128,97))
+let cutoff = controller.sample!
+assert(cutoff.hasFreshCutoff(at:cutoff.date))
+assert(!cutoff.hasFreshCutoff(at:cutoff.date.addingTimeInterval(11)))
+assert(!PackSample(eventFrame(580,128,33))!.hasFreshCutoff(at:Date()))
+assert(!PackSample(eventFrame(580,0,33))!.hasFreshCutoff(at:Date()))
+print("Fresh BMS cutoff required, stale reading and voltage-only false positives rejected PASS")
+let countBeforeReply = truck.0.writes.count
+deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
+deliver(Data([0,0,5,1,152,85,170,0,0]),to:truck)
+assert(controller.emergencyEvent == nil && truck.0.writes.count == countBeforeReply)
+deliver(Data([0,0,5,1,152,85,170,0,157]),to:truck)
+assert(controller.waiting && truck.0.writes.last == Data([0,0,4,1,19,85,170,23]))
+assert(controller.emergencyEvent?.contains("Checking") == true)
+deliver(eventFrame(12520,0,225),to:truck)
+assert(controller.emergencyEvent?.contains("0.58 → 12.52") == true)
+assert(!controller.canSwitch(packID))
+assert(PackSample(eventFrame(580,128,225))?.ordinaryOutput == false)
+print("Emergency reply recognition, invalid checksum, distinct normal enable, status-only follow-up and recovery PASS")
 try FileManager.default.removeItem(at:sandboxRoot)
 prefs.removePersistentDomain(forName:"WireBAT-Test-"+sandboxRoot.lastPathComponent)
 print("Three simultaneous simulated controllers, split replies, timer, watch selection, disconnect, forget and reload PASS")
