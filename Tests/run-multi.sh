@@ -10,5 +10,5 @@ cd "${1:?pass a test scratch directory}"
  sed '/^import/d' "$src/Fleet.swift"
  sed -n '/^final class Radio:/,$p' "$src/WireBAT.swift"
  cat "$src/Tests/main.swift" "$src/Tests/MultiSession.txt"
-} | sed 's/UserDefaults.standard/prefs/g;s/BatteryLog()/BatteryLog(root:sandboxRoot)/g;s/FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first/Optional(sandboxRoot)/g' > multi.swift
+} | sed 's/URL.applicationSupportDirectory/sandboxRoot/g;s/UserDefaults.standard/prefs/g;s/BatteryLog()/BatteryLog(root:sandboxRoot)/g;s/FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first/Optional(sandboxRoot)/g' > multi.swift
 swift -module-cache-path "$PWD/modules" multi.swift

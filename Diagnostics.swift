@@ -184,16 +184,44 @@ struct DiagnosticsView: View {
     @ObservedObject var log: FieldLog
     let item: BatteryRecord
     @State private var note = ""
+    @State private var lastObservation = ""
     @State private var deletion: URL?
     var body: some View {
         let connected = radio.active?.identifier == item.id && radio.active?.state == .connected
         List {
+            if item.brand == .redodo {
+                Section {
+                    Toggle("Capture mode",isOn:Binding(get:{ radio.capturing },set:{ radio.setCapture($0,item:item) })).tint(lime)
+                    if !radio.captureStatus.isEmpty {
+                        Text(radio.captureStatus).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    if radio.capturing && radio.active == nil {
+                        Button("Connect for capture") { radio.reconnect(item) }
+                    }
+                } header: { Text("Passive Bluetooth · " + item.name) } footer: {
+                    Text("Listens to notifications and indications for this pack. Stops ordinary logging and polling. No commands are sent. Turn off to disconnect and finish the file. Capture mode stays on across reconnects.")
+                }
+                let files = radio.captures(item.id)
+                if !files.isEmpty {
+                    Section {
+                        ForEach(files,id: \.self) { file in
+                            ShareLink(item:file) {
+                                Label(file.lastPathComponent,systemImage:"square.and.arrow.up")
+                                    .font(.caption.monospaced()).lineLimit(2)
+                            }.swipeActions { Button("Delete",role:.destructive) { deletion = file } }
+                        }
+                    } header: { Text("Share captures · JSONL") } footer: {
+                        Text("XX marks masked bytes. iOS does not expose ATT handles. Channel numbers apply only to this connection.")
+                    }
+                }
+            }
+            if !radio.capturing {
             Section {
                 Text(item.name).font(.headline)
                 Text(radio.status).foregroundStyle(.secondary)
                 if log.current == nil {
                     Button {
-                        log.start(item.id,title:"WireBAT 0.12.1 (22) • " + item.brand.rawValue + " • " + item.name)
+                        log.start(item.id,title:"WireBAT 0.13.0 (24) • " + item.brand.rawValue + " • " + item.name)
                         log.add(radio.status)
                         if radio.traceID == item.id {
                             log.add("Firmware " + radio.firmware)
@@ -219,6 +247,24 @@ struct DiagnosticsView: View {
                     Text(log.current == nil ? "Stopped" : "Live").foregroundStyle(.secondary)
                 }
             } footer: { Text("Start recording above to follow incoming replies and WireBAT writes. Other apps’ outgoing commands are invisible here.") }
+            if item.brand == .redodo, log.current != nil {
+                Section {
+                    ForEach(["Reserve banner", "Emergency slider"],id: \.self) { feature in
+                        Menu {
+                            ForEach(["Visible","Hidden"],id: \.self) { result in
+                                Button(result) {
+                                    let info = connected ? radio.sample?.observation(at:Date()) : nil
+                                    log.add("MARK Redodo observation · " + feature + " " + result.lowercased() + " · " + (info ?? "No fresh reading"))
+                                    lastObservation = feature + " · " + result
+                                }
+                            }
+                        } label: { Label(feature,systemImage:"eye") }
+                    }
+                    if !lastObservation.isEmpty { Text(lastObservation).font(.caption).foregroundStyle(.secondary) }
+                } header: { Text("Redodo observations") } footer: {
+                    Text("Mark what you saw in Redodo. The log pairs your note with the latest WireBAT reading at marking time. No battery commands are sent.")
+                }.onDisappear { lastObservation = "" }
+            }
             Section("Developer tools") {
                 Toggle("Poll every 5 seconds",isOn:$radio.auto).disabled(!connected)
                 Button("Request reading") { radio.request() }.disabled(!connected || radio.waiting)
@@ -232,6 +278,7 @@ struct DiagnosticsView: View {
                 Section("Live log") {
                     Text(log.recent.reversed().joined(separator:"\n")).font(.caption2.monospaced()).textSelection(.enabled)
                 }
+            }
             }
             Section("Saved logs") {
                 let files = log.files(item.id)

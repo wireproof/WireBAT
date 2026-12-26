@@ -4,7 +4,7 @@ protocol CBCentralManagerDelegate {}
 protocol CBPeripheralDelegate {}
 let CBAdvertisementDataLocalNameKey = "name"
 struct CBUUID:Equatable { let string:String; var uuidString:String { string } }
-enum Mode { case write, read, notify, indicate, writeWithoutResponse, withoutResponse, withResponse, poweredOn, unauthorized, active, background }
+enum Mode { case connected, write, read, notify, indicate, writeWithoutResponse, withoutResponse, withResponse, poweredOn, unauthorized, active, background }
 class CBCharacteristic {
     let uuid:CBUUID
     var value: Data?
@@ -23,16 +23,19 @@ class CBService {
     }
 }
 class CBPeripheral {
+    var state:Mode = .connected
     let identifier = UUID()
     var name:String? = "Test"
     var services:[CBService]?
     weak var delegate:Radio?
+    var subscriptions = [CBCharacteristic]()
+    var reads = 0
     var writes = [Data]()
     var canSendWriteWithoutResponse = true
     func discoverServices(_ x:[CBUUID]?){}
     func discoverCharacteristics(_ x:[CBUUID]?,for service:CBService){}
-    func readValue(for c:CBCharacteristic){}
-    func setNotifyValue(_ n:Bool,for c:CBCharacteristic){}
+    func readValue(for c:CBCharacteristic){ reads += 1 }
+    func setNotifyValue(_ n:Bool,for c:CBCharacteristic){ subscriptions.append(c); c.isNotifying = n }
     func writeValue(_ data:Data,for c:CBCharacteristic,type:Mode){writes.append(data)}
 }
 class CBCentralManager {

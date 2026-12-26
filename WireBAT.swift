@@ -142,6 +142,24 @@ private struct PackPage: View {
                         let live = current && (item.brand == .redodo ? radio.sample != nil : radio.epoch != nil || radio.elite != nil)
                         let display = dashboard(item)
                         if let sample = display {
+                            if live, let pack = sample.redodo {
+                                TimelineView(.periodic(from:.now,by:1)) { tick in
+                                    if let title = pack.liveNotice(at:tick.date) {
+                                        HStack(alignment:.top,spacing:12) {
+                                            Image(systemName:"exclamationmark.triangle.fill").foregroundStyle(startOrange)
+                                            VStack(alignment:.leading,spacing:5) {
+                                                Text(title).font(.headline)
+                                                Text(String(format:"Output %.2f V · Pack %.2f V",pack.output,pack.volts))
+                                                    .font(.subheadline.monospacedDigit())
+                                                Text("Check Redodo for the cause before changing output.")
+                                                    .font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }.frame(maxWidth:.infinity,alignment:.leading)
+                                            .padding(14).background(startOrange.opacity(0.12),in:RoundedRectangle(cornerRadius:16))
+                                            .accessibilityElement(children:.combine)
+                                    }
+                                }
+                            }
                             ChargeCard(sample:sample,cached:!live)
                             IndicatorRow(sample:sample,cached:!live)
                             if item.brand == .redodo { RedodoSwitches(radio:radio,id:item.id,connected:current) }
@@ -201,7 +219,7 @@ private struct PackPage: View {
                         }
                         PowerPanel(radio:radio,id:item.id,brand:item.brand,percent:live ? display?.percent : nil,connected:current) { radio.disconnect() }
                         }
-                        if current && radio.available {
+                        if current && radio.available && !radio.capturing {
                             Toggle("Record every 5 seconds", isOn: $radio.auto).tint(accent)
                             Text("Includes background Bluetooth readings while connected. iOS may pause polling when locked.").font(.caption).foregroundStyle(.secondary)
                             Button { radio.request() } label: {
@@ -341,7 +359,7 @@ private struct ChargeCard: View {
                     Button { showState = true } label: {
                     VStack(spacing: 4) {
                         Image(systemName: "bolt.shield.fill").font(.title2)
-                        Text(sample.redodo == nil ? "Output\nstatus" : "Emergency\nOverride").font(.subheadline.bold())
+                        Text(sample.redodo == nil ? "Output\nstatus" : "Emergency\nstatus").font(.subheadline.bold())
                             .lineLimit(2).minimumScaleFactor(0.65)
                         Text(sample.redodo == nil ? "Unavailable" : (fresh ? (sample.redodo?.outputState ?? "Unknown") : "Last reading")).font(.caption2)
                     }.frame(width:106,height:106)
@@ -429,7 +447,7 @@ private struct RedodoSwitches: View {
                         if fresh, let event = radio.emergencyEvent {
                             Label(event,systemImage:"bolt.shield.fill").font(.subheadline).foregroundStyle(startOrange)
                         }
-                        if fresh, let reading = r, !reading.ordinaryOutput {
+                        if fresh, let reading = r, !reading.ordinaryOutput, !reading.hasFreshCutoff(at:tick.date) {
                             LabeledContent("Output",value:reading.outputState).foregroundStyle(startOrange)
                             Text(reading.outputDetail).font(.caption)
                         }
@@ -441,7 +459,7 @@ private struct RedodoSwitches: View {
                             Text("Engine off. Disconnect loads and chargers. " + (action.reserve ? (action.target ? "Reserve can interrupt output near 25%." : "Starting capacity will no longer be reserved.") : (action.target ? "This can energize the terminals." : "This interrupts output.")))
                                 .font(.caption).foregroundStyle(startOrange)
                         }
-                        Text(radio.controlMessage ?? (radio.canSwitch(id) ? "Confirm each change with all loads disconnected." : "Locked until the supported pack is idle, above 25% and clear of warnings."))
+                        Text(radio.capturing ? "Read-only capture · controls and polling paused" : radio.controlMessage ?? (radio.canSwitch(id) ? "Confirm each change with all loads disconnected." : "Locked until the supported pack is idle, above 25% and clear of warnings."))
                             .font(.caption).foregroundStyle(.secondary)
                     }.card()
                 }
@@ -701,6 +719,64 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var epochCache: [UUID:EpochReading] = [:]
     @Published var cellCache: [UUID:[Int]] = [:]
     let field = FieldLog()
+    @Published private(set) var capturing = false
+    @Published private(set) var captureStatus = ""
+    private var recorder: PassiveCapture?
+    private func recorderFor(_ id:UUID) -> PassiveCapture {
+        if let recorder { return recorder }
+        let root = URL.applicationSupportDirectory.appending(path:"Diagnostics/" + id.uuidString)
+        let log = PassiveCapture(root:root)
+        recorder = log
+        return log
+    }
+    func captures(_ id:UUID) -> [URL] { recorderFor(id).files() }
+    func setCapture(_ enabled:Bool, item:BatteryRecord) {
+        guard item.brand == .redodo, brand == .redodo, fleet.sessions[item.id] === self,
+              enabled != capturing, active == nil || active?.identifier == item.id else { return }
+        let log = recorderFor(item.id)
+        if enabled {
+            guard pendingSwitch == nil else { captureStatus = "Wait for the current command to finish."; return }
+            field.stop()
+            capturing = true
+            UserDefaults.standard.set(true,forKey:"passive." + item.id.uuidString)
+            auto = false
+            ticket = UUID()
+            waiting = false
+            available = false
+            input = nil
+            output = nil
+            packet.removeAll()
+            passive.removeAll()
+            trace.removeAll()
+            response = ""
+            emergencyReplyAt = nil
+            emergencyEvent = nil
+            controlMessage = nil
+            if let p = active, p.state == .connected {
+                log.start()
+                captureStatus = log.summary
+                status = "Read-only capture"
+                for service in p.services ?? [] { subscribe(p,service:service) }
+                p.discoverServices(nil)
+            } else { captureStatus = "Armed · connect to record" }
+        } else {
+            disconnect()
+            log.stop()
+            capturing = false
+            UserDefaults.standard.removeObject(forKey:"passive." + item.id.uuidString)
+            captureStatus = log.issue ?? "Capture off · reconnect for normal operation"
+        }
+    }
+    private func subscribe(_ p:CBPeripheral, service:CBService) {
+        guard let recorder else { return }
+        for c in service.characteristics ?? [] where c.properties.contains(.notify) || c.properties.contains(.indicate) {
+            if recorder.register(c) {
+                if c.isNotifying { recorder.subscription(c,ok:true) }
+                else { p.setNotifyValue(true,for:c) }
+            }
+        }
+        captureStatus = recorder.summary
+    }
     var traceID: UUID?
     @Published var pendingBrand: Brand?
     @Published var brand: Brand = .redodo
@@ -721,6 +797,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     func forget(_ item:BatteryRecord) { fleet.forget(item) }
     func clearSaved(_ item:BatteryRecord) {
+        UserDefaults.standard.removeObject(forKey:"passive." + item.id.uuidString)
         logs[item.id] = nil
         do { try logStore.remove(item.id) } catch { logErrors.insert(item.id) }
         snapshots[item.id] = nil
@@ -763,7 +840,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             polling?.invalidate()
             polling = nil
             passive.removeAll()
-            guard auto else { return }
+            guard auto, !capturing else { return }
             let timer = Timer(timeInterval:5,repeats:true) { [weak self] _ in self?.pollIfDue() }
             RunLoop.main.add(timer,forMode:.common)
             polling = timer
@@ -771,7 +848,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
     }
     func pollIfDue() {
-        guard auto, !waiting, Date().timeIntervalSince(lastPoll) >= 4.8 else { return }
+        guard !capturing, auto, !waiting, Date().timeIntervalSince(lastPoll) >= 4.8 else { return }
         request()
     }
     @Published var firmware = ""
@@ -788,7 +865,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var trace: [String] = []
     private var command: UInt8 = 3
     var report: String {
-        (["WireBAT 0.12.1 (22) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
+        (["WireBAT 0.13.0 (24) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
     }
     func logPacket(_ label: String, _ data: Data) {
         let hex = data.prefix(256).map { String(format:"%02X",$0) }.joined(separator:" ")
@@ -850,6 +927,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     private var pendingSwitch:(token:UUID,target:Bool,reserve:Bool)?
     private var acknowledged = false
     func canSwitch(_ id:UUID) -> Bool {
+        guard !capturing else { return false }
         guard brand == .redodo, let p = active, p.identifier == id,
               p.name?.hasPrefix("R-12100DBHA90-") == true, firmware == "6.1.2",
               let s = sample, s.ordinaryOutput, s.dischargeEnabled != nil, s.fault == 0, s.protection == 0,
@@ -887,6 +965,10 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     @Published var active: CBPeripheral? {
         didSet {
+            if capturing {
+                recorder?.stop()
+                captureStatus = "Armed · connect to record"
+            }
             emergencyReplyAt = nil
             emergencyEvent = nil
             cutoffBeforeReply = nil
@@ -936,6 +1018,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     private var output: CBCharacteristic?
     private var ticket = UUID()
     func request() {
+        guard !capturing else { return }
         if pendingSwitch != nil && !acknowledged { return }
         guard let p = active, let input, available, !waiting else { return }
         lastPoll = Date()
@@ -958,6 +1041,12 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         else { p.setNotifyValue(true, for: input) }
     }
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor c: CBCharacteristic, error: Error?) {
+        if capturing {
+            guard p === active, let recorder else { return }
+            recorder.subscription(c,ok:error == nil && c.isNotifying)
+            captureStatus = recorder.summary
+            return
+        }
         guard p === active, c === input, waiting else { return }
         guard error == nil, c.isNotifying else {
             waiting = false
@@ -967,6 +1056,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         query(p)
     }
     private func query(_ p: CBPeripheral) {
+        guard !capturing else { return }
         guard p === active, let output, waiting, available else { return }
         let fast = output.properties.contains(.writeWithoutResponse)
         guard !fast || p.canSendWriteWithoutResponse else { reject("Bluetooth busy"); return }
@@ -1026,6 +1116,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         status = ready ? "Ready" : "Checking Bluetooth"
         guard let item else { return }
         brand = item.brand
+        if brand == .redodo && UserDefaults.standard.bool(forKey:"passive." + item.id.uuidString) {
+            capturing = true
+            _ = recorderFor(item.id)
+            captureStatus = "Armed · connect to record"
+        }
         if let bytes = UserDefaults.standard.data(forKey: "lastPacket"),
            let stamp = UserDefaults.standard.object(forKey: "lastTime") as? Date {
             saved = PackSample(bytes, date: stamp)
@@ -1114,7 +1209,8 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     func centralManager(_ manager: CBCentralManager, didConnect p: CBPeripheral) {
         guard p === active else { return }
         if self === fleet.scanner { remember(p) }
-        status = "Connected"
+        status = capturing ? "Read-only capture" : "Connected"
+        if capturing { recorder?.start(); captureStatus = recorder?.summary ?? "Capture unavailable" }
         p.discoverServices(nil)
     }
     func centralManager(_ manager: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
@@ -1127,8 +1223,14 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         active = nil
         status = error?.localizedDescription ?? "Connection failed"
     }
+    func peripheral(_ p:CBPeripheral, didModifyServices invalidatedServices:[CBService]) {
+        guard p === active, capturing else { return }
+        recorder?.invalidate(invalidatedServices)
+        p.discoverServices(nil)
+    }
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         guard p === active else { return }
+        if capturing, error != nil { recorder?.discoverError(); captureStatus = "Service discovery failed"; return }
         if let error { status = error.localizedDescription; return }
         let services = p.services ?? []
         let compatible = services.contains { service in
@@ -1143,6 +1245,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard p === active else { return }
+        if capturing {
+            if error != nil { recorder?.discoverError(); captureStatus = "Incomplete discovery" }
+            else { subscribe(p,service:service) }
+            return
+        }
         if let error { status = error.localizedDescription; return }
         if brand == .redodo, service.uuid == CBUUID(string: "FFE0") {
             let chars = service.characteristics ?? []
@@ -1250,6 +1357,16 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        if capturing {
+            guard p === active, let recorder, error == nil, let bytes = c.value,
+                  c.properties.contains(.notify) || c.properties.contains(.indicate) else { return }
+            if recorder.register(c) { recorder.subscription(c,ok:true) }
+            if let reading = recorder.ingest(c,data:bytes,before:sample) {
+                sample = reading
+            }
+            captureStatus = recorder.summary
+            return
+        }
         if p === active, field.current != nil {
             let hex = (c.value ?? Data()).map { String(format:"%02X",$0) }.joined(separator:" ")
             field.add("RX " + c.uuid.uuidString + " " + (error?.localizedDescription ?? hex))
@@ -1337,6 +1454,16 @@ struct PackSample: Codable {
     }
     func hasFreshCutoff(at now:Date) -> Bool {
         outputState == "Cutoff" && (0...10).contains(now.timeIntervalSince(date))
+    }
+    func liveNotice(at now:Date) -> String? {
+        guard (0...10).contains(now.timeIntervalSince(date)) else { return nil }
+        let warning = fault != 0 || protection != 0
+        if hasFreshCutoff(at:now) { return warning ? "Output cutoff · BMS warning" : "Output cutoff detected" }
+        return warning ? "BMS warning" : nil
+    }
+    func observation(at now:Date) -> String {
+        guard (0...10).contains(now.timeIntervalSince(date)) else { return "No fresh reading" }
+        return outputState + String(format:" · %d%% · output %.2f V · pack %.2f V · P %08X F %08X",percent,output,volts,protection,fault)
     }
     var ordinaryOutput: Bool { outputState == "On" || outputState == "Off" }
     var outputDetail: String {
@@ -1612,5 +1739,153 @@ extension Dashboard {
             PackIndicator(name:"BMS",icon:"cpu",value:"Live data",detail:"Validated Elite register block. Protection state is unavailable.",attention:false),
             PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:"Unknown",detail:"Heater state unavailable.",attention:true)
         ]
+    }
+}
+
+// Per-pack receive path. No peripheral or write capability is held here.
+final class PassiveCapture {
+    private let folder:URL
+    private var file:FileHandle?
+    private var channels:[ObjectIdentifier:Int] = [:]
+    private var fragments:[Int:(Date,Data)] = [:]
+    private var nextChannel = 0
+    private var enabled = Set<Int>()
+    private var failed = Set<Int>()
+    private var sequence = 0
+    private var size = 0
+    private let clock:ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        return f
+    }()
+    private(set) var current:URL?
+    private(set) var issue:String?
+    var summary:String {
+        if let issue { return issue }
+        return "\(enabled.count)/\(channels.count) subscribed · \(sequence) frames" +
+            (failed.isEmpty ? "" : " · \(failed.count) unavailable")
+    }
+    init(root:URL) { folder = root.appendingPathComponent("Passive",isDirectory:true) }
+    func files() -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil)) ?? [])
+            .filter { $0.pathExtension == "jsonl" && $0 != current }
+            .sorted { $0.lastPathComponent > $1.lastPathComponent }
+    }
+    func stop() {
+        do { try file?.close() } catch { issue = "Capture close failed" }
+        file = nil
+        current = nil
+        channels.removeAll()
+        nextChannel = 0
+        fragments.removeAll()
+        enabled.removeAll()
+        failed.removeAll()
+    }
+    deinit { try? file?.close() }
+    func start() {
+        stop()
+        sequence = 0
+        issue = nil
+        size = 0
+        rotate()
+    }
+    private func rotate() {
+        do {
+            try file?.close()
+            file = nil
+            current = nil
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let name = "BLE-" + clock.string(from:Date()).replacingOccurrences(of:":",with:"-") + "-" + UUID().uuidString.prefix(6) + ".jsonl"
+            let url = folder.appendingPathComponent(name)
+            try Data().write(to:url,options:[.withoutOverwriting,.completeFileProtectionUntilFirstUserAuthentication])
+            file = try FileHandle(forWritingTo:url)
+            current = url
+            size = 0
+        } catch { issue = "Cannot open capture · polling remains off" }
+    }
+    func register(_ c:CBCharacteristic) -> Bool {
+        let key = ObjectIdentifier(c)
+        guard channels[key] == nil else { return false }
+        nextChannel += 1
+        channels[key] = nextChannel
+        return true
+    }
+    func invalidate(_ services:[CBService]) {
+        for service in services {
+            for c in service.characteristics ?? [] {
+                if let n = channels.removeValue(forKey:ObjectIdentifier(c)) {
+                    enabled.remove(n)
+                    failed.remove(n)
+                    fragments[n] = nil
+                }
+            }
+        }
+    }
+    func subscription(_ c:CBCharacteristic, ok:Bool) {
+        guard let channel = channels[ObjectIdentifier(c)] else { return }
+        if ok { enabled.insert(channel); failed.remove(channel) }
+        else { enabled.remove(channel); failed.insert(channel) }
+    }
+    func discoverError() { issue = "Incomplete Bluetooth discovery" }
+    // Only reassemble FFE1 status packets. Keep the original callback boundaries in JSONL.
+    func ingest(_ c:CBCharacteristic, data:Data, before:PackSample?, now:Date = Date()) -> PackSample? {
+        guard let channel = channels[ObjectIdentifier(c)] else { return nil }
+        let service = c.service?.uuid.uuidString ?? ""
+        let uuid = c.uuid.uuidString
+        var decoded:PackSample?
+        var visible = Set<Int>()
+        if service == "FFE0" && uuid == "FFE1" {
+            var bytes = Data()
+            if let (time,previous) = fragments[channel], (0...3).contains(now.timeIntervalSince(time)) {
+                bytes = previous
+            }
+            if data.starts(with:[0,0,0x65,1,0x93,0x55,0xaa]) { bytes.removeAll() }
+            let offset = bytes.count
+            bytes.append(data)
+            fragments[channel] = nil
+            let header: [UInt8] = [0,0,0x65,1,0x93,0x55,0xaa]
+            if bytes.count < 105 && bytes.prefix(7).elementsEqual(header.prefix(bytes.count)) {
+                fragments[channel] = (now,bytes)
+            } else if let sample = PackSample(bytes,date:now) {
+                decoded = sample
+                // Only known numeric measurements and status fields. No opaque tail or checksum.
+                for i in data.indices {
+                    switch offset+i {
+                    case 0...6,8...23,48...55,62...65,68,70,76...87,90...93,96...103: visible.insert(i)
+                    default: break
+                    }
+                }
+            }
+        } else if service == "180F" && uuid == "2A19" && data.count == 1 && data[0] <= 100 {
+            visible.insert(0)
+        }
+        sequence += 1
+        guard file != nil else { return decoded }
+        let payload = data.indices.map { visible.contains($0) ? String(format:"%02X",data[$0]) : "XX" }.joined(separator:" ")
+        func output(_ value:PackSample?) -> Any {
+            guard let value else { return NSNull() }
+            return ["output_v":value.output,"sample_time":clock.string(from:value.date)] as [String:Any]
+        }
+        let row:[String:Any] = [
+            "schema_version":1,"sequence":sequence,"timestamp":clock.string(from:now),
+            "direction":"battery→app","service_uuid":service,"uuid":uuid,"handle":NSNull(),
+            "channel":channel,"payload_hex":payload,"length":data.count,"masked_bytes":data.count-visible.count,
+            "delivery":c.properties.contains(.notify) && c.properties.contains(.indicate) ? "notify_or_indicate" : (c.properties.contains(.notify) ? "notify" : "indicate"),
+            "before":output(before),"after":output(decoded ?? before),"updated_dashboard":decoded != nil
+        ]
+        do {
+            var line = try JSONSerialization.data(withJSONObject:row,options:[.sortedKeys])
+            line.append(10)
+            if size + line.count > 8_388_608 { rotate() }
+            guard let file else { return decoded }
+            try file.write(contentsOf:line)
+            size += line.count
+        } catch {
+            issue = "Capture write failed · polling remains off"
+            try? file?.close()
+            file = nil
+            current = nil
+        }
+        return decoded
     }
 }

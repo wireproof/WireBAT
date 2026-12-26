@@ -140,6 +140,15 @@ func eventFrame(_ output:Int,_ flag:Int,_ reserve:Int) -> Data {
 controller.sample = PackSample(eventFrame(580,128,97))
 let cutoff = controller.sample!
 assert(cutoff.hasFreshCutoff(at:cutoff.date))
+assert(cutoff.liveNotice(at:cutoff.date) == "Output cutoff detected")
+assert(cutoff.liveNotice(at:cutoff.date.addingTimeInterval(11)) == nil)
+assert(cutoff.observation(at:cutoff.date.addingTimeInterval(11)) == "No fresh reading")
+assert(cutoff.observation(at:cutoff.date).contains("0.58 V"))
+for (o,r) in [(128,33),(0,33),(0,225),(128,225)] {
+    let sample = PackSample(eventFrame(580,o,r))!
+    assert(sample.liveNotice(at:sample.date) == nil)
+}
+print("Cutoff notice, observation freshness, manual off and recovery exclusions PASS")
 assert(!cutoff.hasFreshCutoff(at:cutoff.date.addingTimeInterval(11)))
 assert(!PackSample(eventFrame(580,128,33))!.hasFreshCutoff(at:Date()))
 assert(!PackSample(eventFrame(580,0,33))!.hasFreshCutoff(at:Date()))
@@ -156,6 +165,59 @@ assert(controller.emergencyEvent?.contains("0.58 → 12.52") == true)
 assert(!controller.canSwitch(packID))
 assert(PackSample(eventFrame(580,128,225))?.ordinaryOutput == false)
 print("Emergency reply recognition, invalid checksum, distinct normal enable, status-only follow-up and recovery PASS")
+do {
+let savedTruck = hub.records.first { $0.id == packID }!
+let oldWrites = truck.0.writes.count
+let oldReads = truck.0.reads
+let oldSubscriptions = truck.0.subscriptions.count
+let notify = truck.1
+let service = truck.0.services!.first!
+let opaque = CBCharacteristic("FFE3")
+opaque.service = service
+opaque.properties = [.indicate]
+notify.isNotifying = false
+opaque.isNotifying = false
+service.characteristics = [notify,opaque]
+let otherService = CBService("XYZ")
+let duplicate = CBCharacteristic("FFE1")
+duplicate.service = otherService
+duplicate.isNotifying = false
+otherService.characteristics = [duplicate]
+controller.setCapture(true,item:savedTruck)
+assert(controller.capturing && !controller.auto && !controller.available)
+assert(Fleet().sessions[packID]?.capturing == true)
+for s in [service,otherService,service] {
+    controller.peripheral(truck.0,didDiscoverCharacteristicsFor:s,error:nil)
+}
+assert(truck.0.subscriptions.count == oldSubscriptions + 3)
+controller.request()
+controller.pollIfDue()
+controller.changeDischarge(packID,to:false)
+controller.changeDischarge(packID,to:false,reserve:true)
+deliver(Data("SERIAL-123456".utf8),to:(truck.0,opaque))
+deliver(live,to:(truck.0,duplicate))
+deliver(live,to:truck)
+let split = eventFrame(10800,0,33)
+deliver(split.prefix(40),to:truck)
+deliver(split.suffix(65),to:truck)
+assert(controller.sample?.output == 10.8)
+assert(truck.0.writes.count == oldWrites && truck.0.reads == oldReads)
+controller.setCapture(false,item:savedTruck)
+assert(!controller.capturing && controller.active == nil)
+let file = controller.captures(packID).first!
+let contents = try String(contentsOf:file,encoding:.utf8)
+assert(!contents.contains(packID.uuidString) && !contents.contains("53 45 52 49"))
+let rows = try contents.split(separator:"\n").map { try JSONSerialization.jsonObject(with:Data($0.utf8)) as! [String:Any] }
+assert(rows.count == 5)
+assert(rows.allSatisfy { $0["handle"] is NSNull && $0["schema_version"] as? Int == 1 && $0["direction"] as? String == "battery→app" })
+assert(rows[0]["masked_bytes"] as? Int == 13 && rows[0]["delivery"] as? String == "indicate")
+assert(rows[1]["channel"] as? Int != rows[2]["channel"] as? Int)
+assert(rows[1]["masked_bytes"] as? Int == 105 && rows[2]["updated_dashboard"] as? Bool == true)
+assert(rows[3]["updated_dashboard"] as? Bool == false)
+assert((rows[4]["after"] as? [String:Any])?["output_v"] as? Double == 10.8)
+assert((rows[4]["before"] as? [String:Any])?["output_v"] as? Double == PackSample(live)!.output)
+print("Passive capture JSONL, per-session channel IDs, indication, no writes, privacy and split status PASS")
+}
 try FileManager.default.removeItem(at:sandboxRoot)
 prefs.removePersistentDomain(forName:"WireBAT-Test-"+sandboxRoot.lastPathComponent)
 print("Three simultaneous simulated controllers, split replies, timer, watch selection, disconnect, forget and reload PASS")
