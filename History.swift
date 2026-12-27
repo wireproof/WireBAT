@@ -218,7 +218,7 @@ struct StationReading: Codable {
         return days + String(format:"%dh %02dm",(minutes/60)%24,minutes%60)
     }
     static let ports = [0xad,0xae,0xa5,0xa6,0xab,0xac,0xa7,0xa8,0xa9,0xaa]
-    static let labels = ["Total input","Total output","AC input","AC output","Car output","Solar input","USB-C1","USB-C2","USB-C3","USB-A"]
+    static let labels = ["Input","Output","AC input","AC output","Car output","Solar input","USB-C1","USB-C2","USB-C3","USB-A"]
     init?(_ fields:[Int:[UInt8]]) {
         var map = [Int:Int]()
         for key in Self.ports + [0xa4,0xba,0xc6,0xbb,0xb7,0xc1,0xcf,0xb9,0xb1,0xbd,0xbe,0xbf,0xc0] {
@@ -232,4 +232,21 @@ struct StationReading: Codable {
         date = Date()
         values = map
     }
+}
+
+// The rear surface tracks pack SOC. The inner crest stays visible even at full charge.
+struct CellLiquid {
+    let level: Double
+    init(percent: Int) { level = packFillFraction(percent) }
+    func surface(x: Double, phase: Double, inner: Bool) -> Double {
+        let depth = inner ? min(0.055, level * 0.24) : 0
+        let baseline = 1 - level + depth
+        let amplitude = min(0.047, baseline, 1 - baseline)
+        return baseline + amplitude * sin(2 * .pi * x + phase)
+    }
+}
+
+func segmentFill(_ level:Double,index:Int,count:Int) -> Double {
+    guard (0..<count).contains(index) else { return 0 }
+    return min(1,max(0,level*Double(count)-Double(index)))
 }

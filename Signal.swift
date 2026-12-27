@@ -3,7 +3,7 @@ import WatchConnectivity
 import WidgetKit
 
 let startOrange = Color(red: 1, green: 0.68, blue: 0.25)
-let lime = Color(red: 0.63, green: 0.94, blue: 0.24)
+let lime = Color(red:0.19,green:0.93,blue:0.33)
 
 struct SignalLamp: View {
     let ready: Bool
@@ -34,6 +34,7 @@ struct SignalLamp: View {
 final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published var data: [String:Any] = [:]
     @Published var reachable = false
+    var control: ((String,String,Date)->String)?
     var receive: ((String)->Void)?
     func start() {
         guard WCSession.isSupported() else { return }
@@ -70,6 +71,13 @@ final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
     #if os(iOS)
+    func session(_ session:WCSession,didReceiveMessage message:[String:Any],replyHandler:@escaping ([String:Any])->Void) {
+        DispatchQueue.main.async {
+            guard let id = message["id"] as? String, let op = message["op"] as? String,
+                  let time = message["time"] as? Date else { replyHandler(["result":"Invalid request"]); return }
+            replyHandler(["result":self.control?(id,op,time) ?? "Unavailable"])
+        }
+    }
     func sendPacks(_ packs:[WidgetPack]) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
               WCSession.default.isWatchAppInstalled,
@@ -93,6 +101,12 @@ final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
               WidgetData.save(packs) else { return }
         WidgetCenter.shared.invalidateConfigurationRecommendations()
         WidgetCenter.shared.reloadTimelines(ofKind:WidgetData.kind)
+    }
+    func command(_ id:String,_ op:String,completion:@escaping (String)->Void) {
+        guard reachable else { completion("Open WireBAT on iPhone"); return }
+        WCSession.default.sendMessage(["id":id,"op":op,"time":Date()],replyHandler:{ response in
+            DispatchQueue.main.async { completion(response["result"] as? String ?? "Unconfirmed") }
+        },errorHandler:{ _ in DispatchQueue.main.async { completion("Unconfirmed · Check iPhone") } })
     }
     func send(_ action: String) {
         guard reachable else { return }

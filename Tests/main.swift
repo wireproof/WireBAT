@@ -112,7 +112,7 @@ assert(restored.estimatedRemaining == 99.99)
 assert(restored.health == 101 && restored.percent == 99 && restored.cells == garage.cells)
 print("Saved Redodo snapshot PASS")
 
-assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Self-heating"])
+assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Self-Heating"])
 assert(garage.indicators[0].value == "Balanced" && garage.indicators[2].value == "Normal" && garage.indicators[1].value == "Healthy")
 assert(garage.indicators[3].value == "Cold")
 func changedFlag(_ offset: Int) -> PackSample {

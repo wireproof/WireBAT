@@ -35,6 +35,25 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
             }
             (self.selected ?? self.scanner!).syncWatch()
         }
+        watch.control = { [weak self] id,op,time in
+            guard let self, self.page == id, let radio = self.selected, let uuid = UUID(uuidString:id),
+                  (-1...5).contains(Date().timeIntervalSince(time)) else { return "Refresh battery" }
+            guard UIApplication.shared.applicationState == .active else { return "Open WireBAT on iPhone" }
+            defer { radio.syncWatch() }
+            switch op {
+            case "arm":
+                return radio.armRecovery(uuid)?.uuidString ?? "Emergency unavailable"
+            case "reserveOn","reserveOff","dischargeOn","dischargeOff":
+                let reserve = op.hasPrefix("reserve"), target = op.hasSuffix("On")
+                guard radio.canSwitch(uuid,reserve:reserve,target:target) else { return "Unavailable · Check iPhone" }
+                radio.changeDischarge(uuid,to:target,reserve:reserve)
+                return radio.controlMessage ?? "Unconfirmed"
+            default:
+                guard let key = UUID(uuidString:op), radio.rechecked(uuid,key) else { return "Recheck failed" }
+                radio.confirmRecovery(uuid,key)
+                return radio.emergencyEvent ?? "Unconfirmed"
+            }
+        }
         watch.start()
         publishWidgets(force:true)
     }
@@ -60,13 +79,16 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
             return WidgetPack(id:item.id,name:item.name,date:point?.date,percent:point?.percent,
                 volts:station ? nil : point?.volts,watts:watts,cell:point?.temperature(celsius:celsius),
                 board:point?.temperature(celsius:celsius,second:true),celsius:celsius,
-                station:station,redodo:item.brand == .redodo)
+                station:station,redodo:item.brand == .redodo,
+                input:point?.station?.values[173],output:point?.station?.values[174],
+                duration:point?.station.flatMap { $0.dialTime(at:$0.date) },
+                charging:point?.station?.values[0xba] == 2)
         }
         guard WidgetData.save(packs) else { return }
         watch.sendPacks(packs)
         lastWidgetUpdate = now
         if force || now.timeIntervalSince(lastWidgetRequest) >= 900 {
-            WidgetCenter.shared.reloadTimelines(ofKind:WidgetData.kind)
+            WidgetCenter.shared.reloadAllTimelines()
             lastWidgetRequest = now
         }
         #endif

@@ -40,6 +40,7 @@ struct BatterySettings: View {
                 } header: { Text("Live readings") } footer: {
                     Text("Connect to refresh or record. iOS may pause background readings while locked.")
                 }.disabled(device == nil || !radio.available || radio.capturing)
+                ThemeSettings(id:item.id,hasCells:item.brand != .anker).id(item.id)
                 Section("Display") {
                     Picker("Temperature",selection:$celsius) {
                         Text("Fahrenheit °F").tag(false)
@@ -253,6 +254,63 @@ private struct HeatingSettings: View {
             Text("Self-heating estimate")
         } footer: {
             Text("≈ marks an estimate. Enabled appears within the temperature range when net charging current meets the minimum. Discharge alone cannot confirm heating. These settings only change this battery’s indicator. The BMS controls heating automatically.")
+        }
+    }
+}
+
+private struct ThemeSettings: View {
+    @AppStorage private var theme: ChargeTheme
+    @AppStorage private var gauge: GaugeLayout
+    @AppStorage private var iconSize: Double
+    @AppStorage private var bars: Bool
+    @AppStorage private var swipeHistory: Bool
+    let hasCells:Bool
+    init(id:UUID,hasCells:Bool) {
+        self.hasCells = hasCells
+        _gauge = AppStorage(wrappedValue:.circle,"gauge." + id.uuidString)
+        _iconSize = AppStorage(wrappedValue:100.0,"iconSize." + id.uuidString)
+        _swipeHistory = AppStorage(wrappedValue:false,"swipeHistory." + id.uuidString)
+        _bars = AppStorage(wrappedValue:true,"bars." + id.uuidString)
+        _theme = AppStorage(wrappedValue:.electric,"chargeTheme." + id.uuidString)
+    }
+    var body: some View {
+        Section("Battery Display") {
+            VStack(spacing:12) {
+                ChargeDial(diameter:116,percent:72,status:"PREVIEW",load:0.45,flow:.charging,cells:[3335,3336,3335,3334])
+                    .environment(\.chargeTheme,theme)
+                    .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars))
+                    .scaleEffect(iconSize / 100)
+                    .padding(.vertical,8)
+                HStack {
+                    Text("Battery Icon Size")
+                    Spacer()
+                    Text("\(Int(iconSize))%").monospacedDigit()
+                }
+                Slider(value:$iconSize,in:75...110,step:5)
+                    .accessibilityLabel("Battery Icon Size")
+                    .accessibilityValue("\(Int(iconSize)) percent")
+                Picker("Layout",selection:$gauge) {
+                    ForEach(GaugeLayout.allCases.filter { hasCells || $0 != .cells },id:\.self) { item in Text(item.rawValue).tag(item) }
+                }.pickerStyle(.segmented)
+                if gauge == .horizontal {
+                    Picker("Fill",selection:$bars) {
+                        Text("Bars").tag(true)
+                        Text("Solid").tag(false)
+                    }.pickerStyle(.segmented)
+                }
+                if gauge == .cells {
+                    Text("Icons show pack charge. See Cell Voltages below the graph for individual readings.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                Text("Charging Animation").font(.caption).foregroundStyle(.secondary)
+                Picker("Animation",selection:$theme) {
+                    ForEach(ChargeTheme.allCases,id:\.self) { style in Text(style.rawValue).tag(style) }
+                }.pickerStyle(.segmented)
+                }
+            }.padding(.vertical,4)
+            Toggle("Swipe to History",isOn:$swipeHistory)
+            if swipeHistory {
+                Text("In single-column view, swipe left on the gauge for History and right to return. Swipe elsewhere to switch batteries.").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

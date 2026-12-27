@@ -2,7 +2,99 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.15 (50)
+## Test build 0.19.34 (69)
+
+Center the last reading age under the four statistics in Charge Dial and Battery Tiles.
+
+
+## Test build 0.19.33 (68)
+
+Centered Redodo widget percentage and added reading age beneath the controls.
+
+
+## Test build 0.19.32 (67)
+
+Smaller Redodo widget labels and symbols with more room around the text.
+
+
+## Test build 0.19.31 (66)
+
+Redodo widget matches the dashboard grid and opens Wake confirmation for the selected battery.
+
+
+## Test build 0.19.30 (65)
+
+Redodo Wake, Reserve, Discharge and Emergency Discharge share the two-by-two dashboard grid.
+
+
+## Test build 0.19.29 (64)
+
+Independent connection card, state-aware buttons, gear clearance and per-battery icon sizing.
+
+
+## Test build 0.19.28 (63)
+
+Connection card output controls and unified chart menus.
+
+
+## Test build 0.19.27 (62)
+
+Single-line WireBAT title centered vertically beside the battery icon.
+
+
+## Test build 0.19.26 (61)
+
+Two-line connection status with a tappable reconnect prompt.
+
+
+## Test build 0.19.25 (60)
+
+Gauge-sized swipe charts and compact cover spacing with status rail clearance.
+
+
+## Test build 0.19.24 (59)
+
+Interactive battery paging, unified scrolling cover dashboard, native status controls and wireless icon connection actions.
+
+
+## Test build 0.19.23 (58)
+
+Scrolling connection card, glass status rail, interactive History swipes, tappable battery selectors and compact charging details.
+
+
+## Test build 0.19.22 (57)
+
+Animated swipes, equal-height battery and History cards, centered page indicators, reduced bottom spacing and nine Redodo metrics.
+
+
+## Test build 0.19.21 (56)
+
+Single selected dashboard, larger gauges, per-battery Swipe to History, landscape charts first and three-column Redodo metrics.
+
+
+## Test build 0.19.20 (55)
+
+Explicit full-width page sizing, pinned header gap, two-column cells and taller horizontal gauges with left-to-right charging.
+
+
+## Test build 0.19.19 (54)
+
+Full-width cover dashboard, cooler accents, bottom-up horizontal gauges, branching Lightning and gray offline cells.
+
+
+## Test build 0.19.18 (53)
+
+Each battery saves its layout, horizontal fill and animation. Cells shows one liquid icon per reported cell, with pack charge, a larger runtime and green voltage bars below the graph. Circle and Horizontal retain the detailed cell tiles. Lightning now uses branching arcs.
+
+## Earlier test notes (52)
+
+Per-battery display and motion options, temperature colors and animated liquid cell icons. Charge colors on iPhone and Watch change below 40% and at 20%. The four-cell dashboard graphic represents total charge.
+
+## Earlier test notes (51)
+
+Pinned cover-screen connection card and shorter station labels. Watch adds directional power and confirmed Redodo controls via the foreground iPhone app. Home Screen widgets add Charge Dial, Battery Tiles, station time estimates and Redodo shortcuts to confirmation screens.
+
+## Earlier test notes (50)
 
 Choose a saved battery independently for each Home Screen widget, Lock Screen widget or Watch complication. Open WireBAT on iPhone first to refresh the list. Leave the battery blank to follow the iPhone selection. The Watch app receives snapshots from its paired iPhone.
 

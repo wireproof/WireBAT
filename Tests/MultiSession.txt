@@ -92,7 +92,14 @@ controller.changeDischarge(packID,to:false)
 assert(truck.0.writes.count == n)
 truck.0.name = "R-12100DBHA90-test"
 controller.firmware = "6.1.2"
-controller.changeDischarge(packID,to:false)
+let previousWatchPage = hub.page
+hub.page = packID.uuidString
+let remoteAction = hub.watch.control!
+assert(remoteAction(UUID().uuidString,"dischargeOff",Date()) == "Refresh battery")
+assert(remoteAction(hub.page,"dischargeOff",Date().addingTimeInterval(-30)) == "Refresh battery")
+assert(remoteAction(hub.page,"bad",Date()) == "Recheck failed")
+assert(truck.0.writes.count == n)
+assert(remoteAction(hub.page,"dischargeOff",Date()) == "Command sent")
 assert(truck.0.writes.last == Data([0,0,4,1,13,85,170,17]))
 controller.changeDischarge(packID,to:false)
 assert(truck.0.writes.count == n+1)
@@ -114,7 +121,7 @@ assert(controller.sample?.reserveEnabled == true)
 print("Discharge round trip PASS")
 for target in [false,true] {
     let before = truck.0.writes.count
-    controller.changeDischarge(packID,to:target,reserve:true)
+    assert(remoteAction(hub.page,target ? "reserveOn" : "reserveOff",Date()) == "Command sent")
     let expected:Data = target ? Data([0,0,8,1,25,85,170,170,170,170,170,201]) : Data([0,0,8,1,25,85,170,85,85,85,85,117])
     assert(truck.0.writes.last == expected && truck.0.writes.count == before+1)
     deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
@@ -254,13 +261,15 @@ for index in [76,80,48] {
     assert(!PackSample(bad)!.recoveryCandidate)
 }
 assert(!controller.canRecover(UUID()))
-let reviewKey = controller.armRecovery(packID)!
+let reviewKey = UUID(uuidString:remoteAction(hub.page,"arm",Date()))!
 assert(!controller.rechecked(packID,reviewKey))
 deliver(eventFrame(580,128,97),to:truck)
 assert(controller.rechecked(packID,reviewKey))
 let beforeRecovery = truck.0.writes.count
-controller.confirmRecovery(packID,reviewKey)
-controller.confirmRecovery(packID,reviewKey)
+assert(remoteAction(hub.page,reviewKey.uuidString,Date()) == "Command sent")
+assert(remoteAction(hub.page,reviewKey.uuidString,Date()) == "Recheck failed")
+hub.page = previousWatchPage
+print("PASS Watch target, expiry, discharge, reserve and one-time emergency review")
 assert(truck.0.writes.count == beforeRecovery + 1)
 assert(truck.0.writes.last == Data([0,0,4,1,24,85,170,28]))
 assert(!controller.canRecover(packID))
@@ -429,7 +438,7 @@ print("C300 AC power history, runtime and charging limits PASS")
 assert((try? stationTest.command(70,23)) == nil)
 print("C300 session, six controls, fragmented telemetry and per-port history PASS")
 
-assert(PackSample(normalFrame)!.indicators.dashboardOrder.map { $0.name } == ["Balance","BMS","Cells","Self-heating"])
+assert(PackSample(normalFrame)!.indicators.dashboardOrder.map { $0.name } == ["Balance","BMS","Cells","Self-Heating"])
 let heating = HeatRange()
 for (cell,amps,live,label) in [(-20,10.0,true,"≈ Enabled"),(5,10,true,"≈ Enabled"),(6,11,true,"Normal"),(-21,11,true,"≈ Off"),(0,9.99,true,"≈ Off"),(0,-35,true,"≈ Off"),(0,10,false,"Cold")] {
     assert(heating.indicator(cell:cell,amps:amps,clear:true,live:live).value == label)
@@ -478,3 +487,33 @@ assert(!DashboardLane.split(width:645,height:765))
 assert(!DashboardLane.split(width:760,height:280))
 assert(!DashboardLane.split(width:355,height:600))
 print("PASS unfolded landscape dashboard and single-column fallbacks")
+for (f, expected) in [(39.9,DialTemperature.cold),(40,.normal),(79.9,.normal),(80,.warm),(89.9,.warm),(90,.hot)] {
+    assert(DialTemperature(celsius:(f-32)/1.8) == expected)
+}
+assert(DialTemperature(celsius:5,coldLimit:HeatRange.high) == .cold)
+assert(DialTemperature(celsius:6,coldLimit:HeatRange.high) == .normal)
+assert(DialTemperature(celsius:6,coldLimit:7) == .cold)
+assert(DialTemperature(celsius:35,coldLimit:40) == .hot)
+print("PASS dial temperature boundaries and per-pack Redodo settings")
+for percent in [0,1,10,50,90,99,100] {
+    let liquid = CellLiquid(percent:percent)
+    for inner in [false,true] {
+        for phase in [0.0,1.2,3.4] {
+            let heights = (0..<32).map { liquid.surface(x:Double($0)/32,phase:phase,inner:inner) }
+            assert(heights.allSatisfy { (0...1).contains($0) })
+            if !inner { assert(abs(1-heights.reduce(0,+)/32-liquid.level) < 1e-8) }
+            if percent == 0 { assert(heights.allSatisfy { $0 == 1 }) }
+            if percent > 0 && inner { assert(heights.min() != heights.max()) }
+        }
+    }
+}
+print("PASS cell waves stay inside casing and preserve average pack level")
+for count in [1,4,5] {
+    for percent in 0...100 {
+        let level = packFillFraction(percent)
+        for i in 0..<count { assert(abs(segmentFill(level,index:i,count:count) - Double(min(100,max(0,percent*count-i*100)))/100) < 1e-8) }
+        let sum = (0..<count).reduce(0.0) { $0 + segmentFill(level,index:$1,count:count) }
+        assert(abs(sum/Double(count)-level) < 1e-8)
+    }
+}
+print("PASS solid, grouped and five-bar fills preserve percentage")

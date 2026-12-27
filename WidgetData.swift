@@ -10,6 +10,14 @@ struct WidgetPack: Codable, Equatable {
     let celsius: Bool
     let station: Bool
     let redodo: Bool
+    var input: Int? = nil
+    var output: Int? = nil
+    var duration: String? = nil
+    var charging: Bool? = nil
+    func flow(_ incoming:Bool) -> String {
+        if station { return (incoming ? input : output).map { "\($0) W" } ?? "—" }
+        return watts.map { String(format:"%.1f W",max(0,incoming ? $0 : -$0)) } ?? "—"
+    }
     var charge: String { percent.map { "\($0)%" } ?? "—" }
     var voltage: String { volts.map { String(format:"%.2f V",$0) } ?? "—" }
     var power: String { watts.map { String(format:"%+.1f W",$0) } ?? "—" }

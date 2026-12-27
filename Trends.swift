@@ -45,10 +45,10 @@ private struct HistorySummary:View {
                         }
                         HStack(alignment:.firstTextBaseline,spacing:4) {
                             ForEach(titles.indices,id:\.self) { column in
-                                VStack(spacing:4) {
-                                    Text(titles[column]).font(.subheadline).foregroundStyle(.secondary)
+                                HStack(spacing:4) {
+                                    Text(titles[column]).font(.caption2).foregroundStyle(.secondary)
                                     Text(format(numbers[column]) + (unit == "%" ? "" : " ") + unit)
-                                        .font(.headline.monospacedDigit())
+                                        .font(.caption.bold().monospacedDigit())
                                 }
                                 .lineLimit(1).minimumScaleFactor(0.65)
                                 .frame(maxWidth:.infinity)
@@ -72,6 +72,7 @@ struct Trends: View {
     let ampLimit: Double
     let points: [BatteryPoint]
     let saveError: Bool
+    var compact = false
     @AppStorage("useCelsius") private var celsius = false
     @State private var metric = Metric.charge
     @State private var duration = 900
@@ -98,10 +99,19 @@ struct Trends: View {
         }
     }
     var body: some View {
-        VStack(alignment:.leading,spacing:12) {
+        VStack(alignment:.leading,spacing:compact ? 4 : 12) {
             HStack {
-                Label("History",systemImage:"chart.xyaxis.line").font(.headline)
-                Spacer()
+                Text("History").font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+                Menu {
+                    Picker("Reading",selection:$metric) {
+                        ForEach(Metric.allCases,id:\.self) { Text($0.rawValue).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing:3) {
+                        Text(metric.rawValue).font(.subheadline.bold())
+                        Image(systemName:"chevron.up.chevron.down").font(.caption2)
+                    }.frame(minHeight:44)
+                }
                 Picker("Time range",selection:$duration) {
                     Text("15 min").tag(900)
                     Text("1 hour").tag(3600)
@@ -116,11 +126,8 @@ struct Trends: View {
                     Text("6 months").tag(-6)
                     Text("9 months").tag(-9)
                     Text("12 months").tag(-12)
-                }.labelsHidden()
-            }
-            Picker("Reading",selection:$metric) {
-                ForEach(Metric.allCases,id:\.self) { Text($0.rawValue).tag($0) }
-            }.pickerStyle(.segmented)
+                }.labelsHidden().frame(maxWidth:.infinity,alignment:.trailing)
+            }.lineLimit(1).minimumScaleFactor(0.7)
             if saveError { Text("History storage unavailable. Readings may be missing.").font(.caption).foregroundStyle(startOrange) }
             if let latest = points.last {
                 let cutoff = BatteryLog.cutoff(latest.date,range:duration)
@@ -128,6 +135,13 @@ struct Trends: View {
                 let samples = metric == .temperature ? rows.filter { $0.temperature(celsius:true) != nil || $0.temperature(celsius:true,second:true) != nil } : rows
                 if let last = samples.last {
                 let selected = cursor.flatMap { t in samples.min { abs($0.date.timeIntervalSince(t)) < abs($1.date.timeIntervalSince(t)) } } ?? last
+                if metric == .temperature {
+                    HistorySummary(rows:rows,keys:["Cell","BMS"],labels:redodo ? ["Cell","BMS"] : ["T1","T2"],unit:celsius ? "°C" : "°F")
+                } else if metric == .volts {
+                    HistorySummary(rows:rows,keys:["Volts","Output"],labels:["Pack","Output"],unit:"V")
+                } else {
+                    HistorySummary(rows:rows,keys:[metric.rawValue],labels:[""],unit:metric == .charge ? "%" : metric == .amps ? "A" : "W")
+                }
                 if metric == .temperature {
                     temperaturePanel(rows,selected)
                 } else if metric == .volts && redodo {
@@ -144,19 +158,14 @@ struct Trends: View {
                     graph(rows,selected)
                     Text("Solid pack · Dashed output · Δ is pack minus output").font(.caption2).foregroundStyle(.secondary)
                 } else {
+                if cursor != nil {
                 HStack(alignment:.firstTextBaseline) {
                     Text(metric.label(selected,celsius:celsius)).font(.title2.bold()).foregroundStyle(metric.tint)
                     Spacer()
                     Text(selected.date.formatted(date:.abbreviated,time:.standard)).font(.caption).foregroundStyle(.secondary)
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                graph(rows,selected)
                 }
-                if metric == .temperature {
-                    HistorySummary(rows:rows,keys:["Cell","BMS"],labels:redodo ? ["Cell","BMS"] : ["T1","T2"],unit:celsius ? "°C" : "°F")
-                } else if metric == .volts {
-                    HistorySummary(rows:rows,keys:["Volts","Output"],labels:["Pack","Output"],unit:"V")
-                } else {
-                    HistorySummary(rows:rows,keys:[metric.rawValue],labels:[""],unit:metric == .charge ? "%" : metric == .amps ? "A" : "W")
+                graph(rows,selected)
                 }
                 if metric == .amps || metric == .watts {
                     let peak = rows.map { peakValue($0) }.max() ?? 0
@@ -175,25 +184,32 @@ struct Trends: View {
                 } else {
                     Text("No battery temperature recorded in this range.").font(.caption).foregroundStyle(.secondary)
                 }
-                let totals = BatteryPoint.charging(rows)
-                Divider()
-                Text("Charging").font(.caption.bold()).foregroundStyle(.secondary)
-                HStack {
-                    Text(String(format:"%.2f Ah",totals.ah))
-                    Spacer()
-                    Text(String(format:"%.1f Wh",totals.wh))
-                    Spacer()
-                    Text(Duration.seconds(totals.seconds).formatted(.time(pattern:.hourMinuteSecond)))
-                }.font(.subheadline.bold().monospacedDigit())
-                let count = rows.reduce(0) { $0 + ($1.hourSummary?.backgroundCount ?? ($1.background == true ? 1 : 0)) }
-                let totalCount = rows.reduce(0) { $0 + ($1.hourSummary?.count ?? 1) }
-                if rows.contains(where:{ $0.hourSummary != nil }) {
-                    Text("Older hours show their last reading. Charging totals include the original samples.").font(.caption2).foregroundStyle(.secondary)
+                if compact {
+                    DisclosureGroup("Charging Details") { chargingDetails(rows) }.font(.caption)
+                } else {
+                    Divider()
+                    chargingDetails(rows)
                 }
-                Text("\(totalCount) readings · \(count) in background")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             } else { EmptyView() }
         }.onChange(of:metric) { _,_ in cursor = nil }.onChange(of:duration) { _,_ in cursor = nil }
+    }
+    @ViewBuilder private func chargingDetails(_ rows:[BatteryPoint]) -> some View {
+        let totals = BatteryPoint.charging(rows)
+        if !compact { Text("Charging").font(.caption.bold()).foregroundStyle(.secondary) }
+        HStack {
+            Text(String(format:"%.2f Ah",totals.ah))
+            Spacer()
+            Text(String(format:"%.1f Wh",totals.wh))
+            Spacer()
+            Text(Duration.seconds(totals.seconds).formatted(.time(pattern:.hourMinuteSecond)))
+        }.font(.subheadline.bold().monospacedDigit())
+        let count = rows.reduce(0) { $0 + ($1.hourSummary?.backgroundCount ?? ($1.background == true ? 1 : 0)) }
+        let totalCount = rows.reduce(0) { $0 + ($1.hourSummary?.count ?? 1) }
+        if rows.contains(where:{ $0.hourSummary != nil }) {
+            Text("Older hours show their last reading. Charging totals include the original samples.").font(.caption2).foregroundStyle(.secondary)
+        }
+        Text("\(totalCount) readings · \(count) in background")
+            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
     }
     private func peakValue(_ p:BatteryPoint) -> Double {
         guard let h = p.hourSummary else { return abs(metric.value(p)) }
@@ -241,8 +257,10 @@ struct Trends: View {
             if dual, let out = selected.outputVolts {
                 PointMark(x:.value("Time",selected.date),y:.value("Output",out)).foregroundStyle(startOrange).symbolSize(80)
             }
+            if cursor != nil {
             RuleMark(x:.value("Reading",selected.date)).foregroundStyle(.secondary.opacity(0.5))
             PointMark(x:.value("Time",selected.date),y:.value(metric.rawValue,max(lower,min(upper,metric.value(selected))))).foregroundStyle(metric.tint).symbolSize(42)
+            }
         }.chartXScale(domain:start...end).chartYScale(domain:lower...upper)
          .chartXAxis { AxisMarks(values:.automatic(desiredCount:3)) }
           .chartYAxis {
@@ -274,7 +292,7 @@ struct Trends: View {
                  }
              } else { AxisMarks(values:.automatic(desiredCount:4)) }
          }
-         .chartXSelection(value:$cursor).frame(height:160)
+         .chartXSelection(value:$cursor).frame(height:compact ? 180 : 194)
     }
 }
 
@@ -283,6 +301,9 @@ struct StationPanel: View {
     let id:UUID
     let celsius:Bool
     let lane:DashboardLane
+    let swipe:Bool
+    var outputsOnly = false
+    @Environment(\.historyFace) private var historyVisible
     @Environment(\.scenePhase) private var phase
     @State private var showingSOS = false
     @State private var pending:Change?
@@ -333,9 +354,10 @@ struct StationPanel: View {
             }
         }
     }
-    func output(_ op:Int,_ title:String,_ key:Int,_ symbol:String,_ tint:Color,_ now:Date) -> some View {
+    func output(_ op:Int,_ title:String,_ key:Int,_ tint:Color,_ now:Date,live:Bool) -> some View {
         let state = latest?.values[Radio.stationKey(op)]
         let on = state == 1
+        let color = live && on ? tint : Color.gray
         return ZStack {
             if let change = pending, change.op == op, change.expiry > now,
                change.session == radio.stationSession, change.expected == state {
@@ -356,32 +378,37 @@ struct StationPanel: View {
                 }.padding(.horizontal,6)
             } else {
                 Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
-                    VStack(spacing:6) {
-                        Image(systemName:symbol).font(.title2)
-                        Text(title).font(.subheadline.bold())
-                        Text(reading(key)).font(.title3.bold()).foregroundStyle(.white)
-                        Text(on ? "ON" : state == 0 ? "OFF" : "—").font(.caption.bold())
-                    }.frame(maxWidth:.infinity,minHeight:126).contentShape(Rectangle())
+                    HStack(spacing:4) {
+                        Text(title).font(.subheadline.bold()).foregroundStyle(color)
+                        Text(reading(key)).foregroundStyle(.white)
+                        Text(on ? "ON" : state == 0 ? "OFF" : "—").foregroundStyle(.white)
+                    }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                     .padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:62).contentShape(Rectangle())
                 }
             }
-        }.frame(maxWidth:.infinity,minHeight:126)
-         .background(tint.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
-         .overlay(RoundedRectangle(cornerRadius:14).stroke(tint.opacity(0.25)))
-         .tint(tint).disabled(state != 0 && state != 1)
+        }.frame(maxWidth:.infinity,minHeight:62)
+         .background(color.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+         .overlay(RoundedRectangle(cornerRadius:14).stroke(color.opacity(0.25)))
+         .tint(color).disabled(state != 0 && state != 1)
+    }
+    var quickOutputs:some View {
+        TimelineView(.periodic(from:.now,by:1)) { tick in
+            let live = radio.stationReady && phase == .active && (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
+            VStack(spacing:6) {
+                output(74,"AC",166,lime,tick.date,live:live)
+                output(75,"DC",171,.cyan,tick.date,live:live)
+            }.disabled(!live)
+        }.onDisappear { pending = nil }.onChange(of:phase) { _,_ in pending = nil }
     }
     var controls:some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let live = radio.stationReady && phase == .active && (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
             VStack(spacing:12) {
                 Text("DEVICE CONTROLS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
-                HStack {
-                    output(74,"AC inverter",166,"poweroutlet.type.b",lime,tick.date)
-                    output(75,"Car DC",171,"car.fill",.cyan,tick.date)
-                }
                 choices("Light","lightbulb",79,["Off","Low","Mid","High"],[0,1,2,3],startOrange)
                 choices("Screen","display",82,["Off","On"],[0,1],lime)
-                choices("Screen brightness","sun.max",76,["Low","Mid","High"],[1,2,3],lime)
-                choices("Screen timeout","timer",70,["20s","30s","1m","5m","30m"],[20,30,60,300,1800],lime)
+                choices("Screen Brightness","sun.max",76,["Low","Mid","High"],[1,2,3],lime)
+                choices("Screen Timeout","timer",70,["20s","30s","1m","5m","30m"],[20,30,60,300,1800],lime)
                 Text(radio.stationNotice).font(.caption).foregroundStyle(.secondary)
                     .frame(minHeight:18)
             }.disabled(!live).multilineTextAlignment(.center).card()
@@ -396,6 +423,11 @@ struct StationPanel: View {
          }
     }
     var body:some View {
+        if outputsOnly { quickOutputs } else { dashboard }
+    }
+    @ViewBuilder private var dashboard:some View {
+        let history = StationGraph(compact:swipe,celsius:celsius,points:radio.logs[id] ?? []).card(vertical:swipe ? 6 : 16)
+        if lane == .details { history }
         if lane != .details {
             DialPanel(date:latest?.date,temperature:latest?.values[185].map { Double($0) }) { diameter in
                 TimelineView(.periodic(from:.now,by:1)) { tick in
@@ -408,12 +440,13 @@ struct StationPanel: View {
                                              age:tick.date.timeIntervalSince(radio.station?.date ?? .distantPast)))
                 }
             }
+            .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
         }
         if lane != .controls {
             HStack {
                 ForEach([173,174],id:\.self) { k in
                     VStack(alignment:.center,spacing:8) {
-                        Label(k == 173 ? "Total input" : "Total output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
+                        Label(k == 173 ? "Input" : "Output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
                         Text(reading(k)).font(.title2.bold().monospacedDigit())
                     }.frame(maxWidth:.infinity,alignment:.center).card()
                 }
@@ -428,7 +461,7 @@ struct StationPanel: View {
                     VStack(spacing:5) {
                         Image(systemName:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
                             .foregroundStyle(i == 5 || i == 2 ? lime : Color.cyan)
-                        Text(i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
+                        Text(i == 5 ? "Solar" : i == 2 ? "AC" : i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
                     }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
@@ -437,13 +470,14 @@ struct StationPanel: View {
                      .accessibilityElement(children:.combine)
                 }
             }
-            StationGraph(celsius:celsius,points:radio.logs[id] ?? []).card()
+            if lane == .combined && !swipe { history }
             if radio.logErrors.contains(id) { Text("History storage unavailable").foregroundStyle(startOrange) }
         }
     }
 }
 
 private struct StationGraph:View {
+    let compact:Bool
     var metricName:String {
         if key == 187 { return "Charge" }
         if key == 185 { return "Temp" }
@@ -507,7 +541,7 @@ private struct StationGraph:View {
                         let n = celsius ? Double(e.value) : Double(e.value)*1.8+32
                         LineMark(x:.value("Time",e.id),y:.value("Temperature",n),series:.value("Session",e.group))
                         PointMark(x:.value("Time",e.id),y:.value("Temperature",n)).symbolSize(6)
-                    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:.automatic(includesZero:false)).foregroundStyle(.pink).frame(height:170)
+                    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:.automatic(includesZero:false)).foregroundStyle(.pink).frame(height:compact ? 150 : 194)
                 } else { Text("No temperature recorded in this range.").foregroundStyle(.secondary) }
             } else if series.isEmpty { EmptyView() }
             else {
@@ -515,7 +549,7 @@ private struct StationGraph:View {
                     LineMark(x:.value("Time",e.id),y:.value("Reading",e.value),series:.value("Session",e.group))
                     PointMark(x:.value("Time",e.id),y:.value("Reading",e.value)).symbolSize(6)
                 }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:0...(key == 187 ? 100 : max(10,series.map(\.value).max() ?? 0)))
-                .foregroundStyle(key == 187 ? lime : Color.cyan).frame(height:170)
+                .foregroundStyle(key == 187 ? lime : Color.cyan).frame(height:compact ? 180 : 194)
             }
         }.tint(lime)
     }

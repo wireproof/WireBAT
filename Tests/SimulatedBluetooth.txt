@@ -50,6 +50,7 @@ class CBCentralManager {
     func stopScan(){}
 }
 class BatteryLink {
+    var control: ((String,String,Date)->String)?
     var receive:((String)->Void)?
     var data = [String:Any]()
     func start(){}
