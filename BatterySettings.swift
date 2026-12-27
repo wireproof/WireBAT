@@ -23,6 +23,14 @@ struct BatterySettings: View {
                         }
                 } header: { Text("Battery name") } footer: { Text("Saved on this iPhone · Up to 40 characters") }
                 ReadingSettings(id:item.id,points:radio.logs[item.id] ?? []).id(item.id)
+                Section {
+                    Toggle("Record every 5 seconds",isOn:$radio.auto)
+                    Button { radio.request() } label: {
+                        Label(radio.waiting ? "Reading…" : "Refresh now",systemImage:"arrow.clockwise")
+                    }.disabled(radio.waiting)
+                } header: { Text("Live readings") } footer: {
+                    Text("Connect to refresh or record. iOS may pause background readings while locked.")
+                }.disabled(device == nil || !radio.available || radio.capturing)
                 Section("Display") {
                     Picker("Temperature",selection:$celsius) {
                         Text("Fahrenheit °F").tag(false)

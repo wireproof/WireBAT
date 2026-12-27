@@ -40,6 +40,15 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                     if new == .active { radio.pollIfDue() }
                     if new == .background { radio.protectPendingRead() }
                 }
+                if !radio.records.isEmpty {
+                    HStack(spacing:8) {
+                        ForEach(radio.records) { battery in
+                            Circle().fill(radio.page == battery.id.uuidString ? accent : Color.secondary.opacity(0.5))
+                                .frame(width:7,height:7)
+                        }
+                        Image(systemName:"plus").font(.caption2.bold()).foregroundStyle(radio.page == "add" ? accent : Color.secondary)
+                    }.padding(.vertical,6).accessibilityHidden(true)
+                }
             }.background(background)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(.visible,for:.navigationBar)
@@ -111,20 +120,14 @@ private struct PackPage: View {
         } label: {
             Text(title)
                 .font(.subheadline.weight(.semibold)).lineLimit(1)
-                .padding(.horizontal,12).frame(minHeight:36)
+                .padding(.horizontal,10).frame(minWidth:108,minHeight:36)
                 .background(accent.opacity(0.12),in:RoundedRectangle(cornerRadius:10))
                 .frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(.plain).foregroundStyle(accent).disabled(!current && !radio.ready)
     }
     private func connectionCard(_ item:BatteryRecord) -> some View {
                             VStack(alignment:.leading, spacing:8) {
-                                HStack {
-                                    Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
-                                    Spacer()
-                                    if !connecting {
-                                        connectionAction(current ? "Disconnect" : "Connect", item)
-                                    }
-                                }
+                                Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
                                 Text(item.name).font(.title3.bold())
                                 HStack(spacing:12) {
                                     SignalLamp(ready: current && radio.available, connecting: current && !radio.available,
@@ -135,7 +138,7 @@ private struct PackPage: View {
                                         .font(.system(size:15,weight:.semibold))
                                         .lineLimit(2,reservesSpace:true).minimumScaleFactor(0.8)
                                         .frame(maxWidth:.infinity,alignment:.leading)
-                                    if connecting { connectionAction("Cancel", item).fixedSize() }
+                                    connectionAction(connecting ? "Cancel" : current ? "Disconnect" : "Connect", item).frame(minWidth:108,alignment:.trailing)
                                 }
                             }.card()
     }
@@ -151,7 +154,7 @@ private struct PackPage: View {
                         } else {
                             VStack(alignment:.leading,spacing:12) {
                                 Text("Your batteries").font(.title2.bold())
-                                Text(radio.status).font(.caption).foregroundStyle(.secondary)
+                                if radio.status != "Ready" { Text(radio.status).font(.caption).foregroundStyle(.secondary) }
                                 BatteryPicker(radio: radio)
                                 if radio.active != nil { Button("Cancel connection") { radio.disconnect() } }
                             }.card()
@@ -251,14 +254,6 @@ private struct PackPage: View {
                         }
                         }
                         }
-                        if current && radio.available && !radio.capturing {
-                            Toggle("Record every 5 seconds", isOn: $radio.auto).tint(accent)
-                            Text("Includes background Bluetooth readings while connected. iOS may pause polling when locked.").font(.caption).foregroundStyle(.secondary)
-                            Button { radio.request() } label: {
-                                Label(radio.waiting ? "Reading…" : "Refresh now", systemImage: "arrow.clockwise")
-                                    .frame(maxWidth: .infinity).padding(.vertical, 6)
-                            }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black).disabled(radio.waiting)
-                        }
                         if record == nil, radio.active == nil, let choice = radio.pendingBrand, !radio.devices.isEmpty {
                             Text("Choose your " + choice.rawValue + " device").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
                             ForEach(radio.devices, id: \.identifier) { device in
@@ -267,7 +262,7 @@ private struct PackPage: View {
                                         Image(systemName: "battery.100percent").foregroundStyle(accent)
                                         VStack(alignment: .leading) {
                                             Text(radio.name(device)).font(.headline)
-                                            Text(device.identifier.uuidString).font(.caption2).foregroundStyle(.secondary)
+                                            Text(String(device.identifier.uuidString.suffix(6))).font(.caption2).foregroundStyle(.secondary)
                                         }
                                         Spacer()
                                         Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -299,10 +294,10 @@ enum Brand: String, Codable, CaseIterable {
     case elite = "Epoch Elite"
     var title:String {
         switch self {
-        case .anker: return "Anker SOLIX C300 · AC"
+        case .anker: return "Anker C300 AC"
         case .redodo: return rawValue
-        case .epoch: return "Epoch Essential / JBD"
-        case .elite: return "Epoch Elite · Experimental"
+        case .epoch: return "Epoch Essential (JBD)"
+        case .elite: return "Epoch Elite"
         }
     }
 }
@@ -349,7 +344,7 @@ private struct BatteryPicker: View {
                     Button { radio.reconnect(record) } label: {
                         VStack(alignment: .leading) {
                             Text(record.name).font(.headline)
-                            Text(record.brand.title + " • " + String(record.id.uuidString.suffix(6))).font(.caption).foregroundStyle(.secondary)
+                            Text(record.brand.title).font(.caption).foregroundStyle(.secondary)
                         }
                     }.disabled(!radio.ready)
                     Spacer()
@@ -363,7 +358,7 @@ private struct BatteryPicker: View {
             Button { choosing = true } label: {
                 Label("Add Battery", systemImage: "plus.circle.fill").frame(maxWidth: .infinity).padding(.vertical, 5)
             }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-            .confirmationDialog("Choose a battery controller", isPresented: $choosing, titleVisibility: .visible) {
+            .confirmationDialog("Choose a battery", isPresented: $choosing, titleVisibility: .visible) {
                 ForEach(Brand.allCases, id: \.self) { brand in
                     Button(brand.title) { radio.begin(brand) }
                 }

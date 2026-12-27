@@ -2,7 +2,11 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.6 (41)
+## Test build 0.19.7 (42)
+
+C300 power outputs confirm inside each tile. Light levels, screen power, brightness and timeout use direct buttons. SOS requires confirmation. Recording and refresh are in battery settings. Page dots show the selected battery.
+
+## Earlier test notes (41)
 
 Wake requests ordinary discharge enable after confirmation. Once the controller acknowledges and reports enabled output, WireBAT requests two additional refreshes observed in Bluetooth traffic. Their exact purpose and the association with the manufacturer’s main switch remain unverified. Ordinary Discharge On omits these refreshes.
 
@@ -30,7 +34,7 @@ Before and after objects contain output_v and sample_time or null when unavailab
 
 ## SOLIX C300 AC · A1722 test profile
 
-Choose Add Battery → Anker SOLIX C300 · AC. Connect only to the three-outlet model. The first test targets the plain opening with P-256 negotiation. Other session types are unsupported. Identification relies on Bluetooth name and live AC and DC fields. A missing match keeps controls unavailable. Screen settings require visual verification on the unit. Use Anker for device timeout and AC recharge limits.
+Choose Add Battery → Anker C300 AC. Connect only to the three-outlet model. The first test targets the plain opening with P-256 negotiation. Other session types are unsupported. Identification relies on Bluetooth name and live AC and DC fields. A missing match keeps controls unavailable. Screen settings require visual verification on the unit. Use Anker for device timeout and AC recharge limits.
 
 The dashboard plots charge and each measured port in the existing history store. Internal voltage and current fields in station history are unused placeholders. Charts use station telemetry only. Older hours show the final sample retained by history. A five-second refresh is requested while active. The system can pause background polling.
 
