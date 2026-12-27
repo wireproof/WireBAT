@@ -24,18 +24,48 @@ For personal use. Sign the app and its embedded targets with your own provisioni
 
 | Redodo Deep Cycle | Anker SOLIX C300 AC |
 | --- | --- |
-| ![Redodo with cold pack, four indicators and nine measurements](docs/screenshots/redodo-portrait.jpg) | ![Anker with input and output wattage and all six ports](docs/screenshots/anker-portrait.jpg) |
-| Check cell balance, BMS status, temperature and individual voltages. | Compare total input and output with USB, solar and AC readings. |
+| ![Connected Redodo at 99% with Discharge and Reserve on](docs/screenshots/redodo-connected-portrait.jpg) | ![Anker with input and output wattage and all six ports](docs/screenshots/anker-portrait.jpg) |
+| Check balance, BMS status, cell voltage and self-heating. | Compare total input and output with USB, solar and AC readings. |
+
+### Cell voltages and history
+
+In landscape, scroll the two columns independently to compare individual cells with the charge chart. The four cells below each read **3.336 V**, giving a spread of **0 mV**.
+
+| Pack overview | Cell detail and 15-minute history |
+| --- | --- |
+| ![Redodo gauge beside nine pack metrics and charge history](docs/screenshots/redodo-connected-landscape.jpg) | ![Four balanced cells beside a steady 99% charge chart](docs/screenshots/redodo-cells-history.jpg) |
+
+<details>
+<summary>Portrait detail · see the 3 mV difference between cells</summary>
+
+The lowest reading is Cell 4 at 3.335 V. Cell 3 is highest at 3.338 V.
+
+<img src="docs/screenshots/redodo-cells-portrait.jpg" alt="Redodo pack measurements and four cell voltages in portrait" width="420">
+
+</details>
 
 ### Cover screen
 
-| Redodo · saved cold reading | Anker · connected, outputs off |
+| Redodo · connected | Anker · connected, outputs off |
 | --- | --- |
-| ![Frost on the gray Redodo gauge while reconnecting](docs/screenshots/redodo-cover.jpg) | ![Segmented Anker gauge with AC and DC controls](docs/screenshots/anker-cover.jpg) |
+| ![Redodo at 37°F with frost on the green gauge and both active controls visible](docs/screenshots/redodo-connected-cover.jpg) | ![Segmented Anker gauge with AC and DC controls](docs/screenshots/anker-cover.jpg) |
 
 The compact layout leaves room for system indicators. Enable **Settings → Display → Extra Wide Cover Screen** to use more of the screen across all batteries.
 
-![Redodo landscape view with the battery at left and status indicators above pack statistics at right](docs/screenshots/redodo-landscape.jpg)
+![Cover screen in landscape with the Redodo gauge on the left and four indicators above the pack measurements on the right](docs/screenshots/redodo-connected-cover-landscape.jpg)
+
+<details>
+<summary>Saved readings · how the gauge changes while reconnecting</summary>
+
+The gauge turns gray while the frost still reflects the last recorded temperature.
+
+| Inside screen | Cover screen |
+| --- | --- |
+| ![Redodo reconnecting on the inside screen](docs/screenshots/redodo-portrait.jpg) | ![Saved 36°F reading on the cover screen](docs/screenshots/redodo-cover.jpg) |
+
+![Saved Redodo measurements in landscape](docs/screenshots/redodo-landscape.jpg)
+
+</details>
 
 ## Reading the display
 
