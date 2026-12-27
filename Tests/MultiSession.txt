@@ -167,6 +167,15 @@ func eventFrame(_ output:Int,_ flag:Int,_ reserve:Int) -> Data {
     bytes.append(bytes.reduce(UInt8(0),&+))
     return bytes
 }
+assert(Radio.connectionMessage(nil, fallback:"Disconnected") == "Disconnected")
+for (code, expected) in [(CBError.Code.connectionTimeout,"Timed out"), (.peripheralDisconnected,"Connection lost")] {
+    assert(Radio.connectionMessage(NSError(domain:CBErrorDomain, code:code.rawValue), fallback:"Failed") == expected)
+}
+var normalFrame = Data(eventFrame(13100,0,33).dropLast())
+normalFrame[52] = 20
+normalFrame[53] = 0
+normalFrame.append(normalFrame.reduce(UInt8(0),&+))
+assert(PackSample(normalFrame)!.indicators[3].value == "Normal")
 assert(PackSample(eventFrame(13100,128,225))!.dischargeEnabled == false)
 assert(PackSample(eventFrame(580,0,225))!.dischargeEnabled == true)
 assert(PackSample(eventFrame(3100,128,97))!.indicators[2].value == "Cutoff")
@@ -177,7 +186,7 @@ for (bit,label) in [(128,"Overcurrent?"),(1024,"Too cold?"),(512,"Too hot?"),(16
     bytes.append(bytes.reduce(UInt8(0),&+))
     let indicators = PackSample(bytes)!.indicators
     assert(indicators[2].value == label && indicators[2].attention)
-    assert(indicators[1].value != "Healthy" && indicators[3].value == "Unknown")
+    assert(indicators[1].value != "Healthy" && indicators[3].value == "—")
 }
 print("Redodo indicator candidates PASS")
 for outputMV in [0,580,1999,2000,3100,11069,13100,14600,18000] {
@@ -419,3 +428,11 @@ assert(sample27.dialTime(at:sample27.date.addingTimeInterval(11)) == nil)
 print("C300 AC power history, runtime and charging limits PASS")
 assert((try? stationTest.command(70,23)) == nil)
 print("C300 session, six controls, fragmented telemetry and per-port history PASS")
+
+let heating = HeatRange()
+for (cell,amps,live,label) in [(-20,10.0,true,"Possible"),(5,10,true,"Possible"),(6,11,true,"Normal"),(-21,11,true,"Too cold"),(0,9.99,true,"Normal"),(0,-35,true,"Normal"),(0,10,false,"Normal")] {
+    assert(heating.indicator(cell:cell,amps:amps,clear:true,live:live).value == label)
+}
+assert(HeatRange(low:-15,high:0,minimum:15).indicator(cell:0,amps:10,clear:true,live:true).value == "Normal")
+assert(heating.indicator(cell:0,amps:15,clear:false,live:true).value == "—")
+print("PASS heating estimate, custom limits, cached readings and BMS warnings")

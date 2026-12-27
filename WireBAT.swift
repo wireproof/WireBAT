@@ -102,6 +102,18 @@ extension Radio {
     }
 }
 
+struct HeatPreferences: DynamicProperty {
+    @AppStorage var low: Int
+    @AppStorage var high: Int
+    @AppStorage var minimum: Int
+    init(_ id: UUID) {
+        _low = AppStorage(wrappedValue: HeatRange.low, "heatLow." + id.uuidString)
+        _high = AppStorage(wrappedValue: HeatRange.high, "heatHigh." + id.uuidString)
+        _minimum = AppStorage(wrappedValue: HeatRange.minimum, "heatMinimum." + id.uuidString)
+    }
+    var range: HeatRange { HeatRange(low:low, high:high, minimum:minimum) }
+}
+
 private struct PackPage: View {
     @ObservedObject var radio: Radio
     let record: BatteryRecord?
@@ -144,7 +156,8 @@ private struct PackPage: View {
                                         .background(accent.opacity(current ? 0.14 : 0.06), in:RoundedRectangle(cornerRadius:11))
                                     Text(radio.status)
                                         .font(.system(size:15,weight:.semibold))
-                                        .lineLimit(2,reservesSpace:true).minimumScaleFactor(0.8)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(2).minimumScaleFactor(0.8)
                                         .frame(maxWidth:.infinity,alignment:.leading)
                                     connectionAction(connecting ? "Cancel" : current ? "Disconnect" : "Connect", item).frame(minWidth:108,alignment:.trailing)
                                 }
@@ -204,7 +217,7 @@ private struct PackPage: View {
                                 connectionCard(item).frame(maxWidth:.infinity)
                                 ChargeCard(sample:sample,live:live).frame(maxWidth:.infinity)
                             }
-                            IndicatorRow(sample:sample,cached:!live)
+                            IndicatorRow(sample:sample,cached:!live,id:item.id)
                             if item.brand == .redodo { RedodoSwitches(radio:radio,id:item.id,connected:current) }
                             LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:wide ? 4 : 2), spacing: 12) {
                                 metric("Pack voltage", String(format: "%.2f V", sample.volts), "bolt")
@@ -585,7 +598,7 @@ private struct PowerPanel: View {
     private let controls = [
         Control("Discharge","bolt.horizontal.fill",lime,"The Discharge Function switch in Redodo controls output. Disconnect loads and chargers before changing it."),
         Control("Power reserve","battery.25percent",Color(red:0.35,green:0.72,blue:1),"Redodo describes a starting reserve of about 25%. Confirm changes below."),
-        Control("Self-heating","thermometer.medium",startOrange,"This model heats automatically. WireBAT cannot yet confirm heater activity or a manual switch."),
+        Control("Self-heating","thermometer.medium",startOrange,"Self-heating is automatic. This indicator is read-only."),
         Control("Cutoff","battery.0percent",.cyan,"The controller cutoff is separate from the warning in Settings. An adjustable cutoff has not been confirmed."),
         Control("Override","bolt.shield.fill",startOrange,"Redodo calls this Emergency Discharge. Review the orange button in Device Controls after resolving the cutoff."),
         Control("Turn off","power",Color(red:1,green:0.30,blue:0.31),"Turn Off is in Redodo. Disconnecting Bluetooth here leaves the battery powered as before.")
@@ -644,10 +657,16 @@ private struct PowerPanel: View {
 private struct IndicatorRow: View {
     let sample: Dashboard
     let cached: Bool
+    private var heat: HeatPreferences
+    init(sample:Dashboard,cached:Bool,id:UUID) {
+        self.sample = sample
+        self.cached = cached
+        heat = HeatPreferences(id)
+    }
     private let palette: [Color] = [Color(red:0.35,green:0.72,blue:1),lime,.mint,startOrange]
     @State private var selection: Int?
     var body: some View {
-        let items = sample.indicators
+        let items = sample.redodo?.indicators(heat:heat.range, live:!cached) ?? sample.indicators
         VStack(alignment:.leading, spacing:10) {
             HStack(spacing:4) {
                 ForEach(items.indices, id: \.self) { index in
@@ -937,7 +956,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         snapshots[item.id] = nil
         epochCache[item.id] = nil
         cellCache[item.id] = nil
-        for key in ["snapshot.","epoch.","elite.","ratedAh.","cells.","warning.","ampLimit."] { UserDefaults.standard.removeObject(forKey:key + item.id.uuidString) }
+        for key in ["snapshot.","epoch.","elite.","ratedAh.","cells.","warning.","ampLimit.","heatLow.","heatHigh.","heatMinimum."] { UserDefaults.standard.removeObject(forKey:key + item.id.uuidString) }
 
         UserDefaults.standard.removeObject(forKey: "name." + item.id.uuidString)
         if UserDefaults.standard.string(forKey:"lastID") == item.id.uuidString {
@@ -1388,7 +1407,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         guard p === active, c === input, waiting else { return }
         guard error == nil, c.isNotifying else {
             waiting = false
-            signal(true); status = error?.localizedDescription ?? "Notifications unavailable"
+            signal(true); status = connectionMessage(error, fallback: "Notifications unavailable")
             return
         }
         query(p)
@@ -1419,7 +1438,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             field.add(error.localizedDescription)
             signal(true)
         }
-        if waiting { reject(error.localizedDescription) }
+        if waiting { reject(connectionMessage(error, fallback: "Send failed")) }
     }
     private func receiveEpoch(_ p: CBPeripheral, _ chunk: Data) {
         packet.append(chunk)
@@ -1555,15 +1574,27 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         if capturing { recorder?.start(); captureStatus = recorder?.summary ?? "Capture unavailable" }
         p.discoverServices(nil)
     }
+    private func connectionMessage(_ error: Error?, fallback: String) -> String {
+        if let error { field.add(error.localizedDescription) }
+        return Self.connectionMessage(error, fallback: fallback)
+    }
+    static func connectionMessage(_ error: Error?, fallback: String) -> String {
+        guard let error = error as NSError?, error.domain == CBErrorDomain else { return fallback }
+        switch CBError.Code(rawValue: error.code) {
+        case .connectionTimeout: return "Timed out"
+        case .peripheralDisconnected: return "Connection lost"
+        default: return fallback
+        }
+    }
     func centralManager(_ manager: CBCentralManager, didDisconnectPeripheral p: CBPeripheral, error: Error?) {
         guard p === active else { return }
         active = nil
-        status = error?.localizedDescription ?? "Disconnected"
+        status = connectionMessage(error, fallback: error == nil ? "Disconnected" : "Connection lost")
     }
     func centralManager(_ manager: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
         guard p === active else { return }
         active = nil
-        status = error?.localizedDescription ?? "Connection failed"
+        status = connectionMessage(error, fallback: "Connection failed")
     }
     func peripheral(_ p:CBPeripheral, didModifyServices invalidatedServices:[CBService]) {
         guard p === active, capturing else { return }
@@ -1573,7 +1604,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         guard p === active else { return }
         if capturing, error != nil { recorder?.discoverError(); captureStatus = "Service discovery failed"; return }
-        if let error { status = error.localizedDescription; return }
+        if let error { status = connectionMessage(error, fallback: "Bluetooth error"); return }
         let services = p.services ?? []
         let compatible = services.contains { service in
             switch brand {
@@ -1593,7 +1624,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             else { subscribe(p,service:service) }
             return
         }
-        if let error { status = error.localizedDescription; return }
+        if let error { status = connectionMessage(error, fallback: "Bluetooth error"); return }
         if brand == .anker, service.uuid.uuidString == SolixSession.service {
             let title = (names[p.identifier] ?? p.name ?? "").uppercased().replacingOccurrences(of:" ",with:"")
             guard !title.contains("C300DC"), !title.contains("A1726") else { status = "Choose the AC model"; return }
@@ -1812,7 +1843,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             return
         }
         guard p === active, c.uuid == CBUUID(string: "2A19") else { return }
-        if let error { status = error.localizedDescription; return }
+        if let error { status = connectionMessage(error, fallback: "Bluetooth error"); return }
         guard let data = c.value, data.count == 1, let value = data.first, value <= 100 else { return }
         level = Int(value)
     }
@@ -1981,14 +2012,39 @@ struct EpochReading: Codable {
 }
 
 
+// Group 27 900 CCA defaults. Display only. Net current can differ from charger current.
+struct HeatRange {
+    static let low = -20, high = 5, minimum = 10
+    var low = HeatRange.low, high = HeatRange.high, minimum = HeatRange.minimum
+
+    func indicator(cell:Int, amps:Double, clear:Bool, live:Bool) -> PackIndicator {
+        let value:String, detail:String
+        if !clear {
+            value = "—"
+            detail = "Check BMS status."
+        } else if cell < low {
+            value = "Too cold"
+            detail = "Cell temperature is below the configured heating range."
+        } else if live && cell <= high && amps >= Double(minimum) {
+            value = "Possible"
+            detail = "Cell temperature and net charging current match the heating settings."
+        } else {
+            value = "Normal"
+            detail = live ? "No BMS warnings." : "Saved reading. No live heating estimate."
+        }
+        return PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:value,
+            detail:detail+" Heating is automatic. Heater activity is unconfirmed.",attention:value == "Possible" || value == "Too cold")
+    }
+}
+
 struct PackIndicator {
     let name, icon, value, detail: String
     let attention: Bool
 }
 
 extension PackSample {
-    // Evidence from the reading only. No inferred heater state or voltage cutoffs.
-    var indicators: [PackIndicator] {
+    var indicators: [PackIndicator] { indicators(heat:HeatRange(), live:false) }
+    func indicators(heat:HeatRange, live:Bool) -> [PackIndicator] {
         let range = String(format:"%.3f–%.3f V", Double(cells.min() ?? 0)/1000, Double(cells.max() ?? 0)/1000)
         let flags = String(format:"Protection 0x%08X · Fault 0x%08X", protection, fault)
         // Display-only candidates from mkeguy106/bmsmon, protection field at byte 76.
@@ -2000,7 +2056,7 @@ extension PackSample {
         let bms = fault != 0 ? "Fault flag" : protection != 0 ? (short.isEmpty ? "Protection" : short+"?") : clear ? "Normal" : outputState
         let cause = reasons.isEmpty ? "" : "Possible protection · " + reasons.joined(separator:", ") + ". "
         let healthy = clear && spread <= 1 && cells.allSatisfy { (3000...3650).contains($0) }
-        let baseline = clear && ((-1...0).contains(celsius) && (-1...0).contains(board) || (celsius == 1 && board == 2))
+        // Bytes 68–71 also carry discharge and reserve. A nonzero word cannot establish heating.
         return [
             PackIndicator(name:"Balance", icon:"scalemass",
                 value:balance != 0 ? "Flag set" : (spread <= 1 ? "Balanced" : "Δ \(spread) mV"),
@@ -2009,8 +2065,7 @@ extension PackSample {
                 detail:"Cell voltages · "+range+". "+(healthy ? "Healthy describes voltage agreement only. Capacity health is separate." : "Showing the lowest cell voltage."),attention:false),
             PackIndicator(name:"BMS",icon:"cpu",value:bms,
                 detail:cause+outputDetail+" "+flags,attention:!clear),
-            PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:baseline ? "Normal temp" : "Unknown",
-                detail:(baseline ? "Temperatures match a previous normal reading. " : "")+"Heater activity is unconfirmed.",attention:false)
+            heat.indicator(cell:celsius, amps:amps, clear:clear, live:live)
         ]
     }
 }

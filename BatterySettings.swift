@@ -46,6 +46,7 @@ struct BatterySettings: View {
                         Text("Celsius °C").tag(true)
                     }.pickerStyle(.segmented)
                 }
+                if item.brand == .redodo { HeatingSettings(id:item.id,celsius:celsius) }
                 if item.brand == .anker {
                     Section("AC charging limit") {
                         TimelineView(.periodic(from:.now,by:1)) { tick in
@@ -225,5 +226,33 @@ private struct ReadingSettings: View {
             return "\(point.percent)% · In \(input) W · Out \(output) W"
         }
         return String(format:"%d%% · %.2f V · %.2f A",point.percent,point.volts,point.amps)
+    }
+}
+
+private struct HeatingSettings: View {
+    private var heat: HeatPreferences
+    let celsius: Bool
+    init(id:UUID,celsius:Bool) {
+        heat = HeatPreferences(id)
+        self.celsius = celsius
+    }
+    private func temperature(_ degrees:Int) -> String {
+        celsius ? "\(degrees)°C" : "\(Int((Double(degrees)*1.8+32).rounded()))°F"
+    }
+    var body: some View {
+        Section {
+            Stepper("Lower limit  \(temperature(heat.low))", value:heat.$low, in: -50...(heat.high-1))
+            Stepper("Upper limit  \(temperature(heat.high))", value:heat.$high, in: (heat.low+1)...40)
+            Stepper("Min. charge  \(heat.minimum) A", value:heat.$minimum, in:1...100)
+            Button("Restore Group 27 900 CCA defaults") {
+                heat.low = HeatRange.low
+                heat.high = HeatRange.high
+                heat.minimum = HeatRange.minimum
+            }
+        } header: {
+            Text("Self-heating estimate")
+        } footer: {
+            Text("Possible appears when cell temperature is within range and net charging current meets the minimum. These settings only change this battery’s indicator. The BMS controls heating automatically.")
+        }
     }
 }

@@ -114,7 +114,7 @@ print("Saved Redodo snapshot PASS")
 
 assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Self-heating"])
 assert(garage.indicators[0].value == "Balanced" && garage.indicators[2].value == "Normal" && garage.indicators[1].value == "Healthy")
-assert(garage.indicators[3].value == "Normal temp")
+assert(garage.indicators[3].value == "Normal")
 func changedFlag(_ offset: Int) -> PackSample {
     var bytes = Data(live.dropLast())
     bytes[offset] &+= 1

@@ -2,7 +2,11 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.11 (46)
+## Test build 0.19.12 (47)
+
+Connection messages align with the wireless icon and use shorter error labels. Redodo settings include a per-battery self-heating estimate. Possible means the temperature and net charge current match the configured range. Only the BMS controls heating.
+
+## Earlier test notes (46)
 
 The centered charge ring stands alone on every dashboard. Individual cell cards retain their battery graphics.
 
