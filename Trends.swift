@@ -282,6 +282,7 @@ struct StationPanel: View {
     @ObservedObject var radio:Radio
     let id:UUID
     let celsius:Bool
+    let lane:DashboardLane
     @Environment(\.scenePhase) private var phase
     @State private var showingSOS = false
     @State private var pending:Change?
@@ -395,49 +396,50 @@ struct StationPanel: View {
          }
     }
     var body:some View {
-        VStack(alignment:.center,spacing:12) {
-            VStack(spacing:8) {
+        if lane != .details {
+            DialPanel(date:latest?.date,temperature:latest?.values[185].map { Double($0) }) { diameter in
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     let duration = radio.station?.dialTime(at:tick.date)
-                    ChargeDial(percent:latest?.percent,
+                    ChargeDial(diameter:diameter,percent:latest?.percent,
                                status:duration == nil ? stationStatus : (radio.station?.values[0xba] == 2 ? "TO FULL" : "LEFT"),
-                               duration:duration).frame(maxWidth:.infinity)
+                               duration:duration,
+                               load:DialFlow.stationLoad(radio.station?.values ?? [:]),
+                               flow:DialFlow(state:stationStatus,live:radio.stationReady,
+                                             age:tick.date.timeIntervalSince(radio.station?.date ?? .distantPast)))
                 }
-                if let temp = latest?.values[185] {
-                    Label(celsius ? "\(temp)°C" : "\(Int((Double(temp)*1.8+32).rounded()))°F",systemImage:"thermometer.medium").foregroundStyle(startOrange)
-                }
-            }
-            if let r = latest {
-                Text(r.date.formatted(date:.numeric,time:.standard)).font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.secondary)
-            }
-        }.multilineTextAlignment(.center).card()
-        HStack {
-            ForEach([173,174],id:\.self) { k in
-                VStack(alignment:.center,spacing:8) {
-                    Label(k == 173 ? "Total input" : "Total output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
-                    Text(reading(k)).font(.title2.bold().monospacedDigit())
-                }.frame(maxWidth:.infinity,alignment:.center).card()
             }
         }
-        controls
-        Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
-            .frame(maxWidth:.infinity)
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:3),spacing:8) {
-            ForEach([6,7,8,9,5,2],id:\.self) { i in
-                VStack(spacing:5) {
-                    Image(systemName:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
-                        .foregroundStyle(i == 5 || i == 2 ? lime : Color.cyan)
-                    Text(i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
-                }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
-                 .padding(.vertical,12).padding(.horizontal,4)
-                 .background(Color(white:0.08),in:RoundedRectangle(cornerRadius:14))
-                 .accessibilityElement(children:.combine)
+        if lane != .controls {
+            HStack {
+                ForEach([173,174],id:\.self) { k in
+                    VStack(alignment:.center,spacing:8) {
+                        Label(k == 173 ? "Total input" : "Total output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
+                        Text(reading(k)).font(.title2.bold().monospacedDigit())
+                    }.frame(maxWidth:.infinity,alignment:.center).card()
+                }
             }
         }
-        StationGraph(celsius:celsius,points:radio.logs[id] ?? []).card()
-        if radio.logErrors.contains(id) { Text("History storage unavailable").foregroundStyle(startOrange) }
+        if lane != .details { controls }
+        if lane != .controls {
+            Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
+                .frame(maxWidth:.infinity)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:3),spacing:8) {
+                ForEach([6,7,8,9,5,2],id:\.self) { i in
+                    VStack(spacing:5) {
+                        Image(systemName:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
+                            .foregroundStyle(i == 5 || i == 2 ? lime : Color.cyan)
+                        Text(i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
+                    }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
+                     .padding(.vertical,12).padding(.horizontal,4)
+                     .background(Color(white:0.08),in:RoundedRectangle(cornerRadius:14))
+                     .accessibilityElement(children:.combine)
+                }
+            }
+            StationGraph(celsius:celsius,points:radio.logs[id] ?? []).card()
+            if radio.logErrors.contains(id) { Text("History storage unavailable").foregroundStyle(startOrange) }
+        }
     }
 }
 

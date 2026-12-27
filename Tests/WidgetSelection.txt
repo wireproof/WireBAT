@@ -1,0 +1,15 @@
+let widgetFixtures = (0..<6).map { i in
+    WidgetPack(id:UUID(),name:"Battery",date:nil,percent:i,volts:nil,watts:nil,cell:nil,board:nil,celsius:false,station:false,redodo:true)
+}
+let pinned = widgetFixtures[5]
+let key = pinned.id!.uuidString
+assert(WidgetData.selected(widgetFixtures,id:nil) == Array(widgetFixtures.prefix(4)))
+assert(WidgetData.selected(widgetFixtures,id:key) == [pinned])
+assert(WidgetData.selected(Array(widgetFixtures.reversed()),id:key) == [pinned])
+assert(WidgetData.selected(Array(widgetFixtures.dropLast()),id:key).isEmpty)
+let renamed = WidgetPack(id:pinned.id,name:"Renamed",date:nil,percent:87,volts:nil,watts:nil,cell:nil,board:nil,celsius:false,station:false,redodo:true)
+assert(WidgetData.selected([widgetFixtures[0],renamed],id:key) == [renamed])
+let legacy = Data(#"{"name":"Old","celsius":false,"station":false,"redodo":true}"#.utf8)
+let old = try JSONDecoder().decode(WidgetPack.self,from:legacy)
+assert(old.id == nil && WidgetData.selected([old],id:key).isEmpty)
+print("PASS widget selection, duplicate names, sixth battery, reorder, removal, rename and legacy snapshots")

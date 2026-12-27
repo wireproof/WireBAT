@@ -92,11 +92,11 @@ func timedPack(_ milliamps:Int, _ reserve:Bool = false, _ off:Bool = false) -> D
     return Dashboard(PackSample(bytes)!)
 }
 let lowLoad = timedPack(-1000)
-assert(lowLoad.dialTime(at:lowLoad.date)?.duration == "≈3d 3h 00m")
+assert(lowLoad.dialTime(at:lowLoad.date)?.duration == "3d 3h 00m")
 assert(lowLoad.dialTime(at:lowLoad.date.addingTimeInterval(11)) == nil)
-assert(timedPack(-10000).dialTime(at:Date())?.duration == "≈7h 30m")
-assert(timedPack(-10000,true).dialTime(at:Date())?.duration == "≈5h 00m")
-assert(timedPack(10000).dialTime(at:Date())?.duration == "≈2h 30m")
+assert(timedPack(-10000).dialTime(at:Date())?.duration == "7h 30m")
+assert(timedPack(-10000,true).dialTime(at:Date())?.duration == "5h 00m")
+assert(timedPack(10000).dialTime(at:Date())?.duration == "2h 30m")
 assert(timedPack(-1000,false,true).dialTime(at:Date()) == nil)
 assert(Dashboard(garage).dialTime(at:Date()) == nil)
 print("Gauge runtime, reserve, charging, stale and off states PASS")
@@ -114,7 +114,7 @@ print("Saved Redodo snapshot PASS")
 
 assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Self-heating"])
 assert(garage.indicators[0].value == "Balanced" && garage.indicators[2].value == "Normal" && garage.indicators[1].value == "Healthy")
-assert(garage.indicators[3].value == "Normal")
+assert(garage.indicators[3].value == "Cold")
 func changedFlag(_ offset: Int) -> PackSample {
     var bytes = Data(live.dropLast())
     bytes[offset] &+= 1

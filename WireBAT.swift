@@ -2,6 +2,8 @@ import SwiftUI
 import CoreBluetooth
 
 private let accent = Color(red: 0.63, green: 0.94, blue: 0.24)
+private let signalBlue = Color(red:0.35,green:0.72,blue:1)
+private let alertRed = Color(red:1,green:0.30,blue:0.31)
 private let surface = Color(red: 0.072, green: 0.089, blue: 0.081)
 private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
 
@@ -167,35 +169,47 @@ private struct PackPage: View {
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width >= 535 && proxy.size.width > proxy.size.height
-            let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let item = record {
-                            if item.brand == .anker || dashboard(item) == nil { connectionCard(item) }
-                        } else {
-                            VStack(alignment:.leading,spacing:12) {
-                                Text("Your batteries").font(.title2.bold())
-                                if radio.status != "Ready" { Text(radio.status).font(.caption).foregroundStyle(.secondary) }
-                                BatteryPicker(radio: radio)
-                                if radio.active != nil { Button("Cancel connection") { radio.disconnect() } }
-                            }.card()
-                        }
-                        if let item = record {
-                        let percent = item.brand == .anker ? radio.station?.percent : dashboard(item)?.percent
-                        if current, radio.active?.state == .connected, let percent,
-                           percent <= threshold, let last = radio.logs[item.id]?.last,
-                           (0...10).contains(Date().timeIntervalSince(last.date)) {
-                            Label("Low battery · \(percent)%",systemImage:"exclamationmark.triangle.fill")
-                                .font(.subheadline.bold()).foregroundStyle(startOrange)
-                        }
-                        if item.brand == .anker {
-                            StationPanel(radio:radio,id:item.id,celsius:useCelsius)
+            if record != nil && DashboardLane.split(width:proxy.size.width,height:proxy.size.height) {
+                HStack(alignment:.top,spacing:14) {
+                    column(.controls,wide:false)
+                    column(.details,wide:false)
+                }.padding(.horizontal,14)
+            } else {
+                column(.combined,wide:wide)
+            }
+        }
+    }
 
-                        } else {
+    private func column(_ lane:DashboardLane,wide:Bool) -> some View {
+        let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
+        return ScrollView {
+            VStack(alignment:.leading,spacing:lane == .combined ? 16 : 12) {
+                if let item = record {
+                    if lane != .details && (item.brand == .anker || dashboard(item) == nil) { connectionCard(item) }
+                } else {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("Your batteries").font(.title2.bold())
+                        if radio.status != "Ready" { Text(radio.status).font(.caption).foregroundStyle(.secondary) }
+                        BatteryPicker(radio: radio)
+                        if radio.active != nil { Button("Cancel connection") { radio.disconnect() } }
+                    }.card()
+                }
+                if let item = record {
+                    let percent = item.brand == .anker ? radio.station?.percent : dashboard(item)?.percent
+                    if lane != .details, current, radio.active?.state == .connected, let percent,
+                       percent <= threshold, let last = radio.logs[item.id]?.last,
+                       (0...10).contains(Date().timeIntervalSince(last.date)) {
+                        Label("Low battery · \(percent)%",systemImage:"exclamationmark.triangle.fill")
+                            .font(.subheadline.bold()).foregroundStyle(startOrange)
+                    }
+                    if item.brand == .anker {
+                        StationPanel(radio:radio,id:item.id,celsius:useCelsius,lane:lane)
+
+                    } else {
                         let live = current && (item.brand == .redodo ? radio.sample != nil : radio.epoch != nil || radio.elite != nil)
                         let display = dashboard(item)
                         if let sample = display {
-                            if live, let pack = sample.redodo {
+                            if lane != .details, live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
                                         HStack(alignment:.top,spacing:12) {
@@ -213,83 +227,91 @@ private struct PackPage: View {
                                     }
                                 }
                             }
-                            layout {
-                                connectionCard(item).frame(maxWidth:.infinity)
-                                ChargeCard(sample:sample,live:live).frame(maxWidth:.infinity)
-                            }
-                            IndicatorRow(sample:sample,cached:!live,id:item.id)
-                            if item.brand == .redodo { RedodoSwitches(radio:radio,id:item.id,connected:current) }
-                            LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:wide ? 4 : 2), spacing: 12) {
-                                metric("Pack voltage", String(format: "%.2f V", sample.volts), "bolt")
-                                if let r = sample.redodo {
-                                    metric("Output", String(format: "%.2f V",r.output), "bolt.horizontal")
-                                } else {
-                                    metric("Avg. cell", String(format:"%.3f V",sample.volts/Double(sample.seriesCount)), "bolt.horizontal")
-                                }
-                                metric("Current", String(format: "%.2f A", sample.amps), "waveform.path")
-                                metric("Power", String(format: "%.1f W", sample.watts), "bolt.fill")
-                                if sample.capacityValid {
-                                    metric("Est. remaining",String(format:"%.2f Ah",sample.estimatedRemaining),"battery.75percent")
-                                    metric(item.brand == .elite ? "Rated capacity" : "Full capacity",String(format:"%.2f Ah",sample.full),"battery.100percent")
-                                } else if item.brand == .elite {
-                                    metric("Capacity","Set Ah in Settings","battery.100percent")
-                                    metric("Charge", "\(sample.percent)%","battery.75percent")
-                                }
-                                ForEach(sample.temperatures.indices,id: \.self) { i in
-                                    let t = sample.temperatures[i]
-                                    let label = sample.redodo == nil ? "Sensor \(i+1)" : (i == 0 ? "Cell temp" : "BMS temp")
-                                    metric(label,useCelsius ? String(format:"%.1f °C",t) : String(format:"%.1f °F",t*1.8+32),"thermometer.medium")
-                                }
-                                if sample.temperatures.count % 2 == 1 {
-                                    metric("Cell count",String(sample.seriesCount),"square.grid.2x2")
-                                }
-                                if let cycles = sample.cycles {
-                                    metric("Cycles", String(cycles), "repeat")
-                                } else {
-                                    metric("Cell spread","\(sample.spread) mV","scalemass")
-                                }
-                                if let r = sample.redodo {
-                                    metric("Health", "\(r.health)%", "heart.fill")
-                                } else if sample.capacityValid {
-                                    metric("Est. energy",String(format:"%.0f Wh",sample.estimatedRemaining * sample.volts),"bolt.batteryblock")
+                            if lane != .details {
+                                layout {
+                                    connectionCard(item).frame(maxWidth:.infinity)
+                                    ChargeCard(sample:sample,live:live,surgeStart:radio.surge.start,limit:item.brand == .redodo ? 100 : Double(ampLimit)).frame(maxWidth:.infinity)
                                 }
                             }
-                            Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id)).card()
-                            CellPanel(sample: sample)
-                        } else if current {
+                            if lane != .controls { IndicatorRow(sample:sample,cached:!live,id:item.id) }
+                            if lane != .details && item.brand == .redodo { RedodoSwitches(radio:radio,id:item.id,connected:current) }
+                            if lane != .controls {
+                                LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:wide ? 4 : 2), spacing: 12) {
+                                    metric("Pack voltage", String(format: "%.2f V", sample.volts), "bolt")
+                                    if let r = sample.redodo {
+                                        metric("Output", String(format: "%.2f V",r.output), "bolt.horizontal")
+                                    } else {
+                                        metric("Avg. cell", String(format:"%.3f V",sample.volts/Double(sample.seriesCount)), "bolt.horizontal")
+                                    }
+                                    metric("Current", String(format: "%.2f A", sample.amps), "waveform.path")
+                                    metric("Power", String(format: "%.1f W", sample.watts), "bolt.fill")
+                                    if sample.capacityValid {
+                                        metric("Est. remaining",String(format:"%.2f Ah",sample.estimatedRemaining),"battery.75percent")
+                                        metric(item.brand == .elite ? "Rated capacity" : "Full capacity",String(format:"%.2f Ah",sample.full),"battery.100percent")
+                                    } else if item.brand == .elite {
+                                        metric("Capacity","Set Ah in Settings","battery.100percent")
+                                        metric("Charge", "\(sample.percent)%","battery.75percent")
+                                    }
+                                    ForEach(sample.temperatures.indices,id: \.self) { i in
+                                        let t = sample.temperatures[i]
+                                        let label = sample.redodo == nil ? "Sensor \(i+1)" : (i == 0 ? "Cell temp" : "BMS temp")
+                                        metric(label,useCelsius ? String(format:"%.1f °C",t) : String(format:"%.1f °F",t*1.8+32),"thermometer.medium")
+                                    }
+                                    if sample.temperatures.count % 2 == 1 {
+                                        metric("Cell count",String(sample.seriesCount),"square.grid.2x2")
+                                    }
+                                    if let cycles = sample.cycles {
+                                        metric("Cycles", String(cycles), "repeat")
+                                    } else {
+                                        metric("Cell spread","\(sample.spread) mV","scalemass")
+                                    }
+                                    if let r = sample.redodo {
+                                        metric("Health", "\(r.health)%", "heart.fill")
+                                    } else if sample.capacityValid {
+                                        metric("Est. energy",String(format:"%.0f Wh",sample.estimatedRemaining * sample.volts),"bolt.batteryblock")
+                                    }
+                                }
+                                Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id)).card()
+                                CellPanel(sample: sample)
+                            }
+                        } else if current && lane != .controls {
                             VStack(alignment: .center, spacing: 6) {
                                 Text("Battery status").font(.headline)
                                 Text(radio.brand == .redodo ? "—" : radio.level.map { "\($0)% from standard battery service" } ?? "No reading yet")
                                     .foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .center).card()
                         }
-                        if display == nil && item.brand == .redodo {
+                        if lane != .details && display == nil && item.brand == .redodo {
                             RedodoSwitches(radio:radio,id:item.id,connected:current)
                         }
-                        if item.brand == .epoch || item.brand == .elite {
+                        if lane != .details && (item.brand == .epoch || item.brand == .elite) {
                             PowerPanel(brand:item.brand,connected:current) { radio.disconnect() }
                         }
-                        }
-                        }
-                        if record == nil, radio.active == nil, let choice = radio.pendingBrand, !radio.devices.isEmpty {
-                            Text("Choose your " + choice.rawValue + " device").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
-                            ForEach(radio.devices, id: \.identifier) { device in
-                                Button { radio.connect(device, as: choice) } label: {
-                                    HStack {
-                                        Image(systemName: "battery.100percent").foregroundStyle(accent)
-                                        VStack(alignment: .leading) {
-                                            Text(radio.name(device)).font(.headline)
-                                            Text(String(device.identifier.uuidString.suffix(6))).font(.caption2).foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                                    }.frame(maxWidth: .infinity, alignment: .leading).card()
-                                }.buttonStyle(.plain)
-                            }
-                        }
-                    }.padding()
-                }.safeAreaInset(edge:.bottom) { Color.clear.frame(height:28) }
+                    }
+                }
+                if record == nil, radio.active == nil, let choice = radio.pendingBrand, !radio.devices.isEmpty {
+                    Text("Choose your " + choice.rawValue + " device").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
+                    ForEach(radio.devices, id: \.identifier) { device in
+                        Button { radio.connect(device, as: choice) } label: {
+                            HStack {
+                                Image(systemName: "battery.100percent").foregroundStyle(accent)
+                                VStack(alignment: .leading) {
+                                    Text(radio.name(device)).font(.headline)
+                                    Text(String(device.identifier.uuidString.suffix(6))).font(.caption2).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading).card()
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxWidth:.infinity,alignment:.leading)
+            .padding(.vertical,16)
+            .padding(.horizontal,lane == .combined ? 16 : 0)
         }
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+        .safeAreaInset(edge:.bottom) { Color.clear.frame(height:28) }
     }
     private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
         VStack(alignment: .center, spacing: 10) {
@@ -389,25 +411,137 @@ private struct BatteryPicker: View {
     }
 }
 
+private struct FlowMarkers: View {
+    let level: Double
+    let charging: Bool
+    let rate: Double
+    @State private var anchor = Date()
+    @State private var offset = 0.0
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval:1.0/30)) { tick in
+            Canvas { context, size in
+                let radius = min(size.width,size.height)/2
+                let center = CGPoint(x:size.width/2,y:size.height/2)
+                let length = 0.82 * level
+                let count = max(1,Int(ceil(level * (charging ? 2 : rate > 1 ? 5 : 3))))
+                let time = offset + max(0,tick.date.timeIntervalSince(anchor)) * rate
+                for index in 0..<count {
+                    let t = (time + Double(index)/Double(count)).truncatingRemainder(dividingBy:1)
+                    let angle = (0.34 + length * (charging ? t : 1-t)) * 2 * Double.pi
+                    let point = CGPoint(x:center.x + radius*cos(angle),y:center.y + radius*sin(angle))
+                    context.opacity = min(1,min(t,1-t)*9)
+                    if charging {
+                        var bolt = context.resolve(Image(systemName:"bolt.fill"))
+                        bolt.shading = .color(.white)
+                        context.draw(bolt,in:CGRect(x:point.x-4,y:point.y-6,width:8,height:12))
+                    } else {
+                        if rate > 1 {
+                            var tail = Path()
+                            tail.addArc(center:center,radius:radius,startAngle:.radians(angle),endAngle:.radians(angle + min(0.32, length*t*6.28)),clockwise:false)
+                            context.stroke(tail,with:.color(.white.opacity(0.52)),lineWidth:3)
+                        }
+                        context.fill(Path(ellipseIn:CGRect(x:point.x-2.5,y:point.y-2.5,width:5,height:5)),with:.color(.white))
+                    }
+                }
+            }
+        }.onChange(of:rate) { previous, _ in
+            let now = Date()
+            offset = (offset + now.timeIntervalSince(anchor)*previous).truncatingRemainder(dividingBy:1)
+            anchor = now
+        }
+    }
+}
+
+struct DialPanel<Content: View>: View {
+    let date: Date?
+    let temperature: Double?
+    @AppStorage("useCelsius") private var celsius = false
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        Color.clear.aspectRatio(1.9,contentMode:.fit)
+            .frame(maxWidth:330)
+            .frame(maxWidth:.infinity)
+            .overlay {
+                GeometryReader { geometry in
+                    let diameter = geometry.size.height
+                    let side = max(0,(geometry.size.width - diameter)/2 - 8)
+                    ZStack(alignment:.bottom) {
+                        content(diameter)
+                        HStack(alignment:.bottom,spacing:0) {
+                            if let date {
+                                VStack(alignment:.leading,spacing:2) {
+                                    Text(date.formatted(date:.numeric,time:.omitted))
+                                    Text(date.formatted(date:.omitted,time:.standard))
+                                }
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                .frame(width:side,alignment:.leading)
+                                .accessibilityElement(children:.combine)
+                            }
+                            Spacer(minLength:0)
+                            if let temperature, temperature.isFinite {
+                                Label(String(format:"%.0f",celsius ? temperature : temperature*1.8+32) + (celsius ? "°C" : "°F"),systemImage:"thermometer.medium")
+                                    .font(.subheadline.weight(.medium)).foregroundStyle(startOrange)
+                                    .frame(width:side,alignment:.trailing)
+                            }
+                        }.lineLimit(1).minimumScaleFactor(0.65)
+                    }.frame(width:geometry.size.width,height:diameter)
+                }
+            }.card()
+    }
+}
+
 struct ChargeDial: View {
+    let diameter: CGFloat
     let percent:Int?
     let status:String
     var duration:String? = nil
+    let load: Double
+    let flow: DialFlow
+    var surgeStart: Date? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    private var tint:Color {
+        switch flow.band(percent) {
+        case .offline: return .gray
+        case .low: return .yellow
+        case .critical: return alertRed
+        case .charging: return .green
+        case .discharging: return signalBlue
+        case .idle: return lime
+        }
+    }
     var body:some View {
         let level = packFillFraction(percent ?? 0)
         ZStack {
-            Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4))
-            Circle().trim(from:0,to:0.82 * level).stroke(lime,style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
-            VStack(spacing:2) {
-                Text(percent.map { String($0)+"%" } ?? "—").font(.system(size:37,weight:.bold,design:.rounded)).foregroundStyle(lime)
-                if let duration {
-                    Text(duration).font(.system(size:13,weight:.semibold,design:.rounded)).monospacedDigit()
+            Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(122.4))
+            let ring = Circle().trim(from:0,to:0.82 * level)
+            let style = StrokeStyle(lineWidth:10,lineCap:.round)
+            if let surgeStart, flow == .discharging {
+                TimelineView(.animation(minimumInterval:1.0/24,paused:phase != .active)) { tick in
+                    let elapsed = max(0,tick.date.timeIntervalSince(surgeStart))
+                    let progress = Surge.progress(elapsed)
+                    let color = Color(red:1, green:0.85-0.69*progress, blue:0.08)
+                    ring.stroke(color,style:style).rotationEffect(.degrees(122.4))
+                        .opacity(level > 0 ? Surge.intensity(elapsed,reduce:reduceMotion) : 0)
                 }
-                Text(status).font(.system(size:10,weight:.bold)).foregroundStyle(.secondary)
+            } else {
+                ring.stroke(tint,style:style).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
+            }
+            if !reduceMotion && phase == .active && flow.moving && load > 0 && level > 0 {
+                FlowMarkers(level:level,charging:flow == .charging,rate:surgeStart == nil ? DialFlow.rate(load) : 1.7)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            VStack(spacing:2) {
+                Text(percent.map { String($0)+"%" } ?? "—").font(.system(size:diameter*0.295,weight:.bold,design:.rounded)).foregroundStyle(tint)
+                if let duration {
+                    Text(duration).font(.system(size:diameter*0.105,weight:.semibold,design:.rounded)).monospacedDigit()
+                }
+                Text(status).font(.system(size:diameter*0.085,weight:.bold)).foregroundStyle(.secondary)
             }.lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal,10)
-            Image(systemName:"bolt.fill").font(.caption.bold()).foregroundStyle(lime).offset(y:48)
-        }.frame(maxWidth:118,maxHeight:118).aspectRatio(1,contentMode:.fit)
-        .frame(maxWidth:.infinity)
+            Image(systemName:"bolt.fill").font(.system(size:diameter*0.12,weight:.bold)).foregroundStyle(tint).offset(y:diameter*0.41)
+        }.frame(width:diameter,height:diameter)
         .accessibilityElement(children:.combine)
     }
 }
@@ -415,17 +549,20 @@ struct ChargeDial: View {
 private struct ChargeCard: View {
     let sample: Dashboard
     let live: Bool
+    let surgeStart: Date?
+    let limit: Double
     var body:some View {
-        VStack(spacing:12) {
+        DialPanel(date:sample.date,temperature:sample.temperatures.first) { diameter in
             TimelineView(.periodic(from:.now,by:1)) { tick in
                 let time = live ? sample.dialTime(at:tick.date) : nil
-                ChargeDial(percent:sample.percent,status:time?.label ?? sample.state,duration:time?.duration)
+                let age = tick.date.timeIntervalSince(sample.date)
+                let flow = DialFlow(state:sample.state,live:live,age:age)
+                let surge = flow == .discharging && sample.redodo != nil ? surgeStart : nil
+                ChargeDial(diameter:diameter,percent:sample.percent,status:surge != nil ? "SURGE" : time?.label ?? sample.state,
+                           duration:surge != nil ? String(format:"%.0f A",abs(sample.amps)) : time?.duration,
+                           load:abs(sample.amps)/max(1,limit), flow:flow,surgeStart:surge)
             }
-            Text(sample.date.formatted(date: .numeric, time: .standard))
-                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.65)
-                .frame(maxWidth: .infinity, alignment: .center)
-        }.multilineTextAlignment(.center).card()
+        }
     }
 }
 
@@ -455,7 +592,7 @@ private struct EmergencyControl: View {
                                     intent = nil
                                 } label: {
                                     Image(systemName:"checkmark").frame(width:44,height:44)
-                                        .background(startOrange.opacity(0.18),in:RoundedRectangle(cornerRadius:9))
+                                        .background(alertRed.opacity(0.18),in:RoundedRectangle(cornerRadius:9))
                                 }.disabled(!radio.rechecked(id,intent))
                                  .accessibilityLabel("Confirm emergency discharge")
                             }
@@ -465,14 +602,14 @@ private struct EmergencyControl: View {
                             } label: {
                                 VStack(spacing:4) {
                                     Image(systemName:"bolt.shield.fill").font(.title2)
-                                    Text("Emergency\nDischarge").font(.subheadline.bold())
+                                    Text("Emergency Discharge").font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal,4)
                                     if ready { Text("Review").font(.caption2) }
                                 }.frame(maxWidth:.infinity,minHeight:112).contentShape(Rectangle())
                             }.disabled(!ready)
                         }
                     }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:112)
-                    .buttonStyle(.plain).foregroundStyle(ready ? startOrange : Color.gray)
-                    .background((ready ? startOrange : Color.gray).opacity(ready ? 0.22 : 0.12),in:RoundedRectangle(cornerRadius:14))
+                    .buttonStyle(.plain).foregroundStyle(ready ? alertRed : Color.gray)
+                    .background((ready ? alertRed : Color.gray).opacity(ready ? 0.22 : 0.12),in:RoundedRectangle(cornerRadius:14))
                     .onChange(of:phase) { _,_ in intent = nil }
                     .onDisappear { intent = nil }
                 }
@@ -496,8 +633,8 @@ private struct RedodoSwitches: View {
     }
     @State private var pending: Intent?
     private func control(_ reserve: Bool, state: Bool?, now: Date, wake:Bool = false) -> some View {
-        let title = wake ? "Wake" : reserve ? "Power reserve" : "Discharge"
-        let color = wake ? Color.mint : reserve ? Color.cyan : lime
+        let title = wake ? "Wake" : reserve ? "Power Reserve" : "Discharge"
+        let color = wake ? signalBlue : reserve ? startOrange : lime
         let ready = connected && phase == .active && state != nil && (!wake || state == false) && radio.canSwitch(id,reserve:reserve,target:state == false)
         let shape = RoundedRectangle(cornerRadius:15)
         return Group {
@@ -530,8 +667,7 @@ private struct RedodoSwitches: View {
                     VStack(spacing:7) {
                         Image(systemName:wake ? "sunrise.fill" : reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color)
                         Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                        if wake { Text("Enable output").font(.caption).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7) }
-                        else if let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(color) }
+                        if !wake, let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(color) }
                     }.padding(10).frame(maxWidth:.infinity,minHeight:112)
                         .background(surface,in:shape).overlay(shape.fill(color.opacity(0.045)))
                         .overlay(shape.stroke(color.opacity(0.28))).contentShape(shape)
@@ -597,10 +733,10 @@ private struct PowerPanel: View {
     }
     private let controls = [
         Control("Discharge","bolt.horizontal.fill",lime,"The Discharge Function switch in Redodo controls output. Disconnect loads and chargers before changing it."),
-        Control("Power reserve","battery.25percent",Color(red:0.35,green:0.72,blue:1),"Redodo describes a starting reserve of about 25%. Confirm changes below."),
+        Control("Power Reserve","battery.25percent",startOrange,"Redodo describes a starting reserve of about 25%. Confirm changes below."),
         Control("Self-heating","thermometer.medium",startOrange,"Self-heating is automatic. This indicator is read-only."),
         Control("Cutoff","battery.0percent",.cyan,"The controller cutoff is separate from the warning in Settings. An adjustable cutoff has not been confirmed."),
-        Control("Override","bolt.shield.fill",startOrange,"Redodo calls this Emergency Discharge. Review the orange button in Device Controls after resolving the cutoff."),
+        Control("Override","bolt.shield.fill",alertRed,"Redodo calls this Emergency Discharge. Review the red button in Device Controls after resolving the cutoff."),
         Control("Turn off","power",Color(red:1,green:0.30,blue:0.31),"Turn Off is in Redodo. Disconnecting Bluetooth here leaves the battery powered as before.")
     ]
     var body: some View {
@@ -663,15 +799,29 @@ private struct IndicatorRow: View {
         self.cached = cached
         heat = HeatPreferences(id)
     }
-    private let palette: [Color] = [Color(red:0.35,green:0.72,blue:1),lime,.mint,startOrange]
+    private func tint(for item:PackIndicator) -> Color {
+        switch item.name {
+        case "Balance": return item.attention ? startOrange : signalBlue
+        case "BMS": return item.attention ? alertRed : .mint
+        case "Cells": return item.attention ? startOrange : lime
+        case "Self-heating":
+            switch item.value {
+            case "Normal": return .green
+            case "Cold", "≈ Off", "Off": return signalBlue
+            case "≈ Enabled", "Enabled": return startOrange
+            default: return .secondary
+            }
+        default: return .secondary
+        }
+    }
     @State private var selection: Int?
     var body: some View {
-        let items = sample.redodo?.indicators(heat:heat.range, live:!cached) ?? sample.indicators
+        let items = (sample.redodo?.indicators(heat:heat.range, live:!cached) ?? sample.indicators).dashboardOrder
         VStack(alignment:.leading, spacing:10) {
             HStack(spacing:4) {
                 ForEach(items.indices, id: \.self) { index in
                     let item = items[index]
-                    let tint = item.attention && index == 2 ? Color(red:1,green:0.30,blue:0.31) : (item.attention ? startOrange : palette[index])
+                    let tint = self.tint(for:item)
                     let shape = RoundedRectangle(cornerRadius:11)
                     Button {
                         withAnimation(.easeInOut(duration:0.2)) {
@@ -1333,8 +1483,12 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             ticket = UUID()
         }
     }
+    private(set) var surge = Surge()
     @Published var sample: PackSample? {
-        didSet { if sample?.recoveryCandidate != true { review = nil } }
+        didSet {
+            if sample?.recoveryCandidate != true { review = nil }
+            if let sample { surge.update(sample.amps, at:sample.date) } else { surge = Surge() }
+        }
     }
     @Published var available = false
     private var readTask = UIBackgroundTaskIdentifier.invalid
@@ -2022,18 +2176,92 @@ struct HeatRange {
         if !clear {
             value = "—"
             detail = "Check BMS status."
-        } else if cell < low {
-            value = "Too cold"
-            detail = "Cell temperature is below the configured heating range."
-        } else if live && cell <= high && amps >= Double(minimum) {
-            value = "Possible"
-            detail = "Cell temperature and net charging current match the heating settings."
+        } else if !live && cell <= high {
+            value = "Cold"
+            detail = "Saved cold reading. No live heating estimate."
+        } else if cell <= high && cell >= low && amps >= Double(minimum) {
+            value = "≈ Enabled"
+            detail = "Estimated from cell temperature and net charging current."
+        } else if cell <= high {
+            value = "≈ Off"
+            detail = cell < low ? "Below the configured heating range." : "Below the minimum charging current. Discharge alone cannot identify heater activity."
         } else {
             value = "Normal"
             detail = live ? "No BMS warnings." : "Saved reading. No live heating estimate."
         }
         return PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:value,
-            detail:detail+" Heating is automatic. Heater activity is unconfirmed.",attention:value == "Possible" || value == "Too cold")
+            detail:detail+" Heating is automatic. Heater activity is unconfirmed.",attention:value == "≈ Enabled")
+    }
+}
+
+extension Array where Element == PackIndicator {
+    var dashboardOrder: [PackIndicator] {
+        let order = ["Balance","BMS","Cells","Self-heating"]
+        return sorted { (order.firstIndex(of:$0.name) ?? order.count) < (order.firstIndex(of:$1.name) ?? order.count) }
+    }
+}
+
+struct Surge {
+    private(set) var start:Date?
+    private var last:Date?
+    mutating func update(_ amps:Double, at date:Date) {
+        guard amps < -100 else { self = Surge(); return }
+        if let last, (0...10).contains(date.timeIntervalSince(last)) {
+            self.last = date
+        } else {
+            start = date
+            last = date
+        }
+    }
+    static func progress(_ elapsed:Double) -> Double { min(1,max(0,elapsed/3)) }
+    static func intensity(_ elapsed:Double,reduce:Bool) -> Double {
+        guard elapsed > 1.5, !reduce else { return 1 }
+        return 0.75 + 0.25*cos((elapsed-1.5)*2*Double.pi)
+    }
+}
+
+enum DashboardLane {
+    case combined, controls, details
+    static func split(width:CGFloat,height:CGFloat) -> Bool {
+        width >= 680 && height >= 360 && width > height * 1.1
+    }
+}
+
+enum DialFlow {
+    enum Band { case offline, idle, charging, discharging, low, critical }
+    func band(_ percent:Int?) -> Band {
+        guard self != .offline, let percent else { return .offline }
+        if percent <= 20 { return .critical }
+        if percent < 40 { return .low }
+        return self == .idle ? .idle : self == .charging ? .charging : .discharging
+    }
+    static func rate(_ load:Double) -> Double {
+        guard load.isFinite, load > 0 else { return 0 }
+        return 0.12 + 0.68 * min(1,load)
+    }
+    static func stationLoad(_ values:[Int:Int]) -> Double {
+        let charging = values[0xba] == 2
+        guard charging || values[0xba] == 1 else { return 0 }
+        let watts = values[charging ? 0xad : 0xae] ?? 0
+        guard watts > 0 else { return 0 }
+        // Use the individual port rating only when it accounts for the entire flow.
+        let ports:[Int:Int] = charging ? [0xa5:330,0xac:100,0xa8:140] :
+            [0xa6:300,0xab:120,0xa7:15,0xa8:140,0xa9:140,0xaa:12]
+        let active = ports.filter { (values[$0.key] ?? 0) > 0 }
+        let limit = active.count == 1 && active.first.map({ values[$0.key] == watts }) == true
+            ? active.first!.value : (charging ? 330 : 300)
+        return Double(watts)/Double(limit)
+    }
+
+    case offline, idle, charging, discharging
+    var moving:Bool { self == .charging || self == .discharging }
+    init(state:String,live:Bool,age:TimeInterval) {
+        guard live, (0...10).contains(age) else { self = .offline; return }
+        switch state {
+        case "CHARGING": self = .charging
+        case "DISCHARGING": self = .discharging
+        default: self = .idle
+        }
     }
 }
 
@@ -2105,7 +2333,7 @@ struct Dashboard {
         let hours = n / 60
         let days = hours >= 24 ? "\(hours/24)d " : ""
         let duration = days + "\(hours%24)h " + String(format:"%02dm",n%60)
-        return ("≈"+duration, amps > 0 ? "TO FULL" : reserve ? "TO RESERVE" : "LEFT")
+        return (duration, amps > 0 ? "TO FULL" : reserve ? "TO RESERVE" : "LEFT")
     }
     var capacityValid:Bool { redodo?.capacityValid ?? (full > 0) }
     var estimatedRemaining:Double { full * Double(percent) / 100 }

@@ -2,7 +2,21 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.12 (47)
+## Test build 0.19.15 (50)
+
+Choose a saved battery independently for each Home Screen widget, Lock Screen widget or Watch complication. Open WireBAT on iPhone first to refresh the list. Leave the battery blank to follow the iPhone selection. The Watch app receives snapshots from its paired iPhone.
+
+Wide landscape dashboards put controls on the left and readings and graphs on the right. Each side scrolls independently.
+
+## Earlier test notes (49)
+
+Larger charge rings with a stacked date and time at lower left and temperature at lower right. Runtime estimates display without a prefix.
+
+## Earlier test notes (48)
+
+Dashboard rings animate with measured load. Below 40% the ring turns yellow, and at 20% or less it turns red. Saved readings stay gray. Redodo discharge above 100 A triggers an animated surge ring based on the latest sample. Brief peaks can fall between readings. Redodo heating estimates use ≈ and the dashboard shows Balance, BMS, Cells and Self-heating.
+
+## Earlier test notes (47)
 
 Connection messages align with the wireless icon and use shorter error labels. Redodo settings include a per-battery self-heating estimate. Possible means the temperature and net charge current match the configured range. Only the BMS controls heating.
 

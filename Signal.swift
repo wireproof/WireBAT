@@ -1,5 +1,6 @@
 import SwiftUI
 import WatchConnectivity
+import WidgetKit
 
 let startOrange = Color(red: 1, green: 0.68, blue: 0.25)
 let lime = Color(red: 0.63, green: 0.94, blue: 0.24)
@@ -40,7 +41,13 @@ final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
         WCSession.default.activate()
     }
     func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
-        if state == .activated { sessionReachabilityDidChange(session) }
+        guard state == .activated else { return }
+        #if os(watchOS)
+        self.session(session,didReceiveApplicationContext:session.receivedApplicationContext)
+        #else
+        DispatchQueue.main.async { self.sendPacks(WidgetData.read()) }
+        #endif
+        sessionReachabilityDidChange(session)
     }
     func sessionReachabilityDidChange(_ session: WCSession) {
         DispatchQueue.main.async {
@@ -63,6 +70,15 @@ final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
     #if os(iOS)
+    func sendPacks(_ packs:[WidgetPack]) {
+        guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+              WCSession.default.isWatchAppInstalled,
+              let encoded = try? JSONEncoder().encode(packs) else { return }
+        try? WCSession.default.updateApplicationContext(["packs":encoded])
+    }
+    func sessionWatchStateDidChange(_ session:WCSession) {
+        DispatchQueue.main.async { self.sendPacks(WidgetData.read()) }
+    }
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     func publish(_ values: [String:Any]) {
@@ -71,6 +87,13 @@ final class BatteryLink: NSObject, ObservableObject, WCSessionDelegate {
         WCSession.default.sendMessage(values, replyHandler:nil, errorHandler:nil)
     }
     #else
+    func session(_ session:WCSession,didReceiveApplicationContext context:[String:Any]) {
+        guard let bytes = context["packs"] as? Data,
+              let packs = try? JSONDecoder().decode([WidgetPack].self,from:bytes),
+              WidgetData.save(packs) else { return }
+        WidgetCenter.shared.invalidateConfigurationRecommendations()
+        WidgetCenter.shared.reloadTimelines(ofKind:WidgetData.kind)
+    }
     func send(_ action: String) {
         guard reachable else { return }
         WCSession.default.sendMessage(["action":action], replyHandler:nil) { _ in

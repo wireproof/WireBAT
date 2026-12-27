@@ -47,7 +47,7 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
         let celsius = UserDefaults.standard.bool(forKey:"useCelsius")
         let selectedID = UUID(uuidString:page) ?? UserDefaults.standard.string(forKey:"selectedPack").flatMap(UUID.init(uuidString:))
         let ordered = records.filter { $0.id == selectedID } + records.filter { $0.id != selectedID }
-        let packs = ordered.prefix(4).map { item -> WidgetPack in
+        let packs = ordered.map { item -> WidgetPack in
             let point = sessions[item.id]?.logs[item.id]?.last
             let station = item.brand == .anker
             var watts = point?.watts
@@ -57,12 +57,13 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
                     watts = Double(input-output)
                 }
             }
-            return WidgetPack(name:item.name,date:point?.date,percent:point?.percent,
+            return WidgetPack(id:item.id,name:item.name,date:point?.date,percent:point?.percent,
                 volts:station ? nil : point?.volts,watts:watts,cell:point?.temperature(celsius:celsius),
                 board:point?.temperature(celsius:celsius,second:true),celsius:celsius,
                 station:station,redodo:item.brand == .redodo)
         }
         guard WidgetData.save(packs) else { return }
+        watch.sendPacks(packs)
         lastWidgetUpdate = now
         if force || now.timeIntervalSince(lastWidgetRequest) >= 900 {
             WidgetCenter.shared.reloadTimelines(ofKind:WidgetData.kind)

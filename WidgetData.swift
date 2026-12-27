@@ -2,6 +2,7 @@ import Foundation
 import Security
 
 struct WidgetPack: Codable, Equatable {
+    var id: UUID? = nil
     let name: String
     let date: Date?
     let percent: Int?
@@ -19,9 +20,18 @@ struct WidgetPack: Codable, Equatable {
 
 enum WidgetData {
     static let kind = "WireBATStatus"
+    static func selected(_ packs:[WidgetPack], id:String?) -> [WidgetPack] {
+        guard let id else { return Array(packs.prefix(4)) }
+        return packs.filter { $0.id?.uuidString == id }
+    }
+    #if os(watchOS)
+    private static let group = "KTV9W3H439.com.wireproof.wirebat.watchkitapp"
+    #else
+    private static let group = "KTV9W3H439.com.wireproof.wirebat"
+    #endif
     private static var query:[String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
-         kSecAttrAccessGroup as String:"KTV9W3H439.com.wireproof.wirebat",
+         kSecAttrAccessGroup as String:group,
          kSecAttrService as String:"com.wireproof.wirebat.widget",
          kSecAttrAccount as String:"snapshot.v1"]
     }

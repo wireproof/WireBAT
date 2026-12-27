@@ -19,8 +19,8 @@ targets:
       INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Find nearby battery controllers and read battery information locally."
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-      CURRENT_PROJECT_VERSION: 47
-      MARKETING_VERSION: "0.19.12"
+      CURRENT_PROJECT_VERSION: 50
+      MARKETING_VERSION: "0.19.15"
       SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1"
     dependencies:
@@ -32,7 +32,10 @@ targets:
     type: application
     platform: watchOS
     deploymentTarget: "10.0"
-    sources: [Watch.swift, Signal.swift, WatchAssets.xcassets]
+    sources: [Watch.swift, Signal.swift, WidgetData.swift, WatchAssets.xcassets]
+    dependencies:
+      - target: WireBATComplications
+        embed: true
     settings:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.watchkitapp
@@ -41,8 +44,8 @@ targets:
       INFOPLIST_KEY_CFBundleDisplayName: WireBAT
       INFOPLIST_KEY_WKApplication: YES
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.wireproof.wirebat
-      CURRENT_PROJECT_VERSION: 47
-      MARKETING_VERSION: "0.19.12"
+      CURRENT_PROJECT_VERSION: 50
+      MARKETING_VERSION: "0.19.15"
       SWIFT_VERSION: "5.0"
       SKIP_INSTALL: YES
   WireBATWidgets:
@@ -62,9 +65,25 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.widgets
       CODE_SIGN_ENTITLEMENTS: WireBATWidgets.entitlements
       DEVELOPMENT_TEAM: KTV9W3H439
-      CURRENT_PROJECT_VERSION: 47
-      MARKETING_VERSION: "0.19.12"
+      CURRENT_PROJECT_VERSION: 50
+      MARKETING_VERSION: "0.19.15"
       SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1"
+      SKIP_INSTALL: YES
+      APPLICATION_EXTENSION_API_ONLY: YES
+
+  WireBATComplications:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources: [WidgetData.swift, WireBATWidgets.swift]
+    settings:
+      INFOPLIST_FILE: WidgetsInfo.plist
+      PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.watchkitapp.complications
+      CODE_SIGN_ENTITLEMENTS: WireBATComplications.entitlements
+      DEVELOPMENT_TEAM: KTV9W3H439
+      CURRENT_PROJECT_VERSION: 50
+      MARKETING_VERSION: "0.19.15"
+      SWIFT_VERSION: "5.0"
       SKIP_INSTALL: YES
       APPLICATION_EXTENSION_API_ONLY: YES

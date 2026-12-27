@@ -215,7 +215,7 @@ struct StationReading: Codable {
               values[0xba] == 1 || values[0xba] == 2 else { return nil }
         let minutes = tenths * 6
         let days = minutes >= 1440 ? String(minutes/1440) + "d " : ""
-        return "≈" + days + String(format:"%dh %02dm",(minutes/60)%24,minutes%60)
+        return days + String(format:"%dh %02dm",(minutes/60)%24,minutes%60)
     }
     static let ports = [0xad,0xae,0xa5,0xa6,0xab,0xac,0xa7,0xa8,0xa9,0xaa]
     static let labels = ["Total input","Total output","AC input","AC output","Car output","Solar input","USB-C1","USB-C2","USB-C3","USB-A"]
