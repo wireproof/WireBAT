@@ -969,10 +969,15 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             "ready":selected && available, "connecting":selected && !available && status == "Connecting…",
             "busy":waiting, "pulse":pulse, "failed":failed]
         if let item {
+            data["station"] = item.brand == .anker
             if item.brand == .anker, let r = station ?? logs[item.id]?.last?.station {
+                data["date"] = r.date
+                if let input = r.values[173], let output = r.values[174] {
+                    data["power"] = String(format:"%+d W",input-output)
+                }
                 data["charge"] = "\(r.percent)%"
-                data["voltage"] = "\(r.values[173] ?? 0) W in"
-                data["current"] = "\(r.values[174] ?? 0) W out"
+                data["voltage"] = "\(r.values[173] ?? 0) W"
+                data["current"] = "\(r.values[174] ?? 0) W"
             } else if item.brand == .redodo, let r = snapshots[item.id] {
                 data["charge"] = "\(r.percent)%"
                 data["voltage"] = String(format:"%.2f V",r.volts)
