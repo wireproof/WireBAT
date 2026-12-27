@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import CoreBluetooth
 
@@ -7,9 +8,21 @@ private let alertRed = Color(red:1,green:0.30,blue:0.31)
 private let surface = Color(red: 0.072, green: 0.089, blue: 0.081)
 private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
 
+extension View {
+    func outputButtonSurface(_ tint: Color, quick: Bool = true, fill: Double? = nil, border: Double = 0.28) -> some View {
+        let shape = RoundedRectangle(cornerRadius:15)
+        return background(surface,in:shape)
+            .overlay(shape.fill(tint.opacity(fill ?? (quick ? 0.09 : 0.045))).allowsHitTesting(false))
+            .overlay(shape.stroke(tint.opacity(border)).allowsHitTesting(false))
+            .contentShape(shape)
+    }
+}
+
 @main struct WireBAT: App {
     @State private var controlPack: BatteryRecord?
     @State private var focus = ""
+    @AppStorage("extraWideCover") private var extraWideCover = false
+    @AppStorage("settingsInHeader") private var settingsInHeader = true
     @State private var settingsPack: BatteryRecord?
     @StateObject private var radio = Fleet()
     @State private var historyVisible = false
@@ -103,9 +116,32 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
             VStack(spacing: 0) {
                 GeometryReader { bounds in
                     let rail = coverRail(bounds)
+                    // Decide before the header and pager reduce the available height.
+                    let landscape = DashboardLane.split(width:bounds.size.width,height:bounds.size.height)
+                    let shortLandscape = landscape && bounds.size.height < 535
+                    let compact = bounds.size.width < 535 && bounds.size.height > bounds.size.width && bounds.size.height >= 400 && bounds.size.height < 750
+                    let coverPortrait = rail.trailing > 0
+                    let narrow = coverPortrait && !extraWideCover
+                    let horizontal = !coverPortrait && settingsInHeader && (landscape || (compact && (radio.page == "add" || radio.records.isEmpty)))
+                    let pinned = coverPortrait || horizontal || (settingsInHeader && bounds.size.width >= 535 && bounds.size.height > bounds.size.width)
+                    // The cards already contribute 16 points of outer padding.
+                    let compactInset = narrow ? max(0,rail.trailing - 4) : 0
+                    let headerInset: CGFloat = coverPortrait ? rail.trailing + 10 - compactInset : (horizontal ? 16 : 136)
                     VStack(spacing:0) {
+                        if pinned {
+                            ConsoleHeader(identity:radio.page,horizontal:horizontal)
+                                .environmentObject(radio)
+                                .environment(\.openBatterySettings, { settingsPack = selectedPack })
+                                .padding(.leading,16).padding(.trailing,headerInset)
+                                .frame(minHeight:max(horizontal ? 52 : 60,bounds.safeAreaInsets.top))
+                        }
                         GeometryReader { page in
-                            batteryPages(size:page.size,rail:rail)
+                            batteryPages(size:page.size,rail:narrow ? EdgeInsets() : rail)
+                            .environment(\.pinnedConsoleHeader,pinned)
+                            .environment(\.insideLandscape,landscape)
+                            .environment(\.shortLandscape,shortLandscape)
+                            .environment(\.landscapeHeaderInsets,landscape && !horizontal ? bounds.safeAreaInsets : EdgeInsets())
+                            .environment(\.openBatterySettings, settingsInHeader ? { settingsPack = selectedPack } : nil)
                             .onPreferenceChange(HistoryZone.self) { if target == nil { swipeZone = $0 } }
                             .contentShape(Rectangle())
                             .simultaneousGesture(pageGesture(width:page.size.width))
@@ -143,14 +179,17 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                             }.buttonStyle(.plain)
                         }
                     }
-                    .padding(.bottom,rail.leading + rail.trailing > 0 ? -max(0,bounds.safeAreaInsets.bottom - 12) : 0)
-                    .ignoresSafeArea(.container, edges: rail.leading + rail.trailing > 0 ? .horizontal : [])
+                    .padding(.trailing,compactInset)
+                    .toolbar(settingsInHeader || coverPortrait ? .hidden : .visible,for:.navigationBar)
+                    .padding(.bottom,pinned || landscape || compact || rail.leading + rail.trailing > 0 ? -max(0,bounds.safeAreaInsets.bottom - 10) : 0)
+                    .statusBarHidden(horizontal)
+                    .ignoresSafeArea(.container, edges: horizontal || coverPortrait ? [.top,.horizontal] : pinned ? .top : (landscape || rail.leading + rail.trailing > 0 ? .horizontal : []))
                 }
             }.background(background)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.visible,for:.navigationBar)
             .toolbarBackground(.hidden,for:.navigationBar)
             .toolbar {
+                if !settingsInHeader {
                 ToolbarItem(placement:.navigationBarTrailing) {
                     Button { settingsPack = selectedPack } label: {
                         Image(systemName:"gearshape.fill")
@@ -158,6 +197,7 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                      .disabled(selectedPack == nil)
                      .opacity(selectedPack == nil ? 0 : 1)
                      .accessibilityHidden(selectedPack == nil)
+                }
                 }
             }
             }.preferredColorScheme(.dark).tint(accent)
@@ -244,17 +284,65 @@ struct HeatPreferences: DynamicProperty {
     var range: HeatRange { HeatRange(low:low, high:high, minimum:minimum) }
 }
 
+extension EnvironmentValues {
+    @Entry var insideLandscape = false
+    @Entry var shortLandscape = false
+}
+
+private extension EnvironmentValues {
+    @Entry var landscapeHeaderInsets = EdgeInsets()
+    @Entry var pinnedConsoleHeader = false
+    @Entry var openBatterySettings: (() -> Void)? = nil
+}
+
+private struct HeaderStatus: View {
+    @State private var symbol = "network"
+    var body: some View {
+        HStack(spacing:6) {
+            TimelineView(.everyMinute) { tick in
+                Text(tick.date,format:.dateTime.hour().minute()).monospacedDigit()
+            }
+            Image(systemName:symbol)
+        }.font(.caption.bold()).fixedSize()
+        .task {
+            let paths = AsyncStream<String> { continuation in
+                let monitor = NWPathMonitor()
+                monitor.pathUpdateHandler = { path in
+                    continuation.yield(path.status != .satisfied ? "wifi.slash" :
+                        path.usesInterfaceType(.wifi) ? "wifi" :
+                        path.usesInterfaceType(.cellular) ? "antenna.radiowaves.left.and.right" : "network")
+                }
+                continuation.onTermination = { _ in monitor.cancel() }
+                monitor.start(queue:DispatchQueue(label:"WireBAT.Header"))
+            }
+            for await value in paths { symbol = value }
+        }
+    }
+}
+
 private struct ConsoleHeader: View {
+    @Environment(\.openBatterySettings) private var openSettings
     @EnvironmentObject private var radio:Fleet
     let identity:String
+    var horizontal = false
     var body: some View {
                 HStack(alignment:.center) {
-                    Image(systemName:"battery.100percent.bolt").font(.title).foregroundStyle(accent)
-                    Text("WireBAT").font(.title.bold())
+                    Image("WireBATHeader").resizable().scaledToFit()
+                        .frame(width:40,height:40)
+                        .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
+                        .accessibilityHidden(true)
+                    Text("WireBAT").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.65)
                     Spacer()
+                    if horizontal { HeaderStatus() }
                     let index = radio.records.firstIndex { $0.id.uuidString == identity }
                     Text("\((index ?? 0)+1) / \(radio.records.count)").font(.caption.monospacedDigit())
                         .lineLimit(1).opacity(index == nil ? 0 : 1).accessibilityHidden(index == nil)
+                    if let openSettings, index != nil {
+                        Button(action:openSettings) {
+                            Image(systemName:"gearshape.fill").font(.title2)
+                                .frame(width:44,height:44).contentShape(Rectangle())
+                        }.accessibilityLabel("Battery settings")
+                    }
                     Button { radio.page = "add" } label: { Image(systemName:"plus.circle.fill").font(.title2) }
                         .accessibilityLabel("Add Battery")
                 }
@@ -381,6 +469,11 @@ private struct BatteryConnectionRow: Layout {
 private struct PackPage: View {
     @Environment(\.historyFace) private var historyVisible
     @AppStorage private var swipeHistory: Bool
+    @Environment(\.openBatterySettings) private var headerSettings
+    @Environment(\.insideLandscape) private var splitDashboard
+    @Environment(\.shortLandscape) private var shortLandscape
+    @Environment(\.landscapeHeaderInsets) private var landscapeHeaderInsets
+    @Environment(\.pinnedConsoleHeader) private var pinnedHeader
     let coverInsets: EdgeInsets
     @ObservedObject var radio: Radio
     let record: BatteryRecord?
@@ -474,15 +567,15 @@ private struct PackPage: View {
             }
         }.padding(.leading,coverInsets.leading)
                              .padding(.trailing,max(0,coverInsets.trailing - 12))
-                             .padding(.bottom,coverInsets.trailing > 0 ? 15 : 0)
+                             .padding(.bottom,coverInsets.trailing > 0 && headerSettings == nil ? 15 : 0)
     }
     var current: Bool { record != nil && radio.active?.identifier == record?.id }
     var body: some View {
         GeometryReader { proxy in
             let wide = proxy.size.width >= 535 && proxy.size.width > proxy.size.height
-            if record != nil && DashboardLane.split(width:proxy.size.width,height:proxy.size.height) {
+            if record != nil && splitDashboard {
                 VStack(spacing:0) {
-                    ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(.horizontal,16).padding(.top,8)
+                    if !pinnedHeader { ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(landscapeHeaderInsets).padding(.horizontal,16).padding(.top,8) }
                     HStack(alignment:.top,spacing:14) {
                         column(.controls,wide:false)
                         column(.details,wide:false)
@@ -494,14 +587,23 @@ private struct PackPage: View {
         }
     }
 
+    private func cellReadings(_ sample:Dashboard,live:Bool,grid:Bool) -> some View {
+        TimelineView(.periodic(from:.now,by:1)) { tick in
+            let flow = DialFlow(state:sample.state,live:live,age:tick.date.timeIntervalSince(sample.date))
+            CellPanel(sample:sample,live:flow != .offline,showGrid:grid)
+                .saturation(flow == .offline && !shortLandscape ? 0 : 1)
+                .opacity(flow == .offline ? 0.65 : 1)
+        }
+    }
+
     private func column(_ lane:DashboardLane,wide:Bool) -> some View {
         let cover = lane == .combined && (coverInsets.leading + coverInsets.trailing > 0)
         let swipe = swipeHistory && lane == .combined
         let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
         return ScrollView {
-            VStack(alignment:.leading,spacing:cover ? 9 : (lane == .combined ? 16 : 12)) {
-                if lane == .combined {
-                    ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(coverInsets)
+            VStack(alignment:.leading,spacing:cover || shortLandscape ? 8 : (lane == .combined && !pinnedHeader ? 16 : 12)) {
+                if lane == .combined && !pinnedHeader {
+                    ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(coverInsets).padding(landscapeHeaderInsets)
                 }
                 if let item = record {
                     if lane != .details && (!wide || item.brand == .anker || dashboard(item) == nil) { connectionCard(item) }
@@ -511,7 +613,7 @@ private struct PackPage: View {
                         if radio.status != "Ready" { Text(radio.status).font(.caption).foregroundStyle(.secondary) }
                         BatteryPicker(radio: radio)
                         if radio.active != nil { Button("Cancel connection") { radio.disconnect() } }
-                    }.card()
+                    }.card().padding(coverInsets).padding(landscapeHeaderInsets)
                 }
                 if let item = record {
                     let percent = item.brand == .anker ? radio.station?.percent : dashboard(item)?.percent
@@ -529,7 +631,7 @@ private struct PackPage: View {
                         let display = dashboard(item)
                         if let sample = display {
                             let history = Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id),compact:swipe).card(vertical:swipe ? 6 : 16)
-                            if lane == .details { history }
+                            if lane == .details && item.brand != .redodo { history }
                             if lane != .details, live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
@@ -555,8 +657,12 @@ private struct PackPage: View {
                                         .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
                                 }
                             }
-                            if lane != .controls { IndicatorRow(sample:sample,cached:!live,id:item.id) }
+                            let showIndicators = item.brand == .redodo && !shortLandscape ? lane != .details : lane != .controls
+                            if showIndicators { IndicatorRow(sample:sample,cached:!live,id:item.id) }
                             if lane != .details && item.brand == .redodo { controlNotices(item) }
+                            if lane == .controls && item.brand == .redodo {
+                                cellReadings(sample,live:live,grid:true)
+                            }
                             if lane != .controls {
                                 LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:item.brand == .redodo ? 3 : (wide ? 4 : 2)), spacing: 12) {
                                     metric("Pack Voltage", String(format: "%.2f V", sample.volts), "bolt")
@@ -597,11 +703,10 @@ private struct PackPage: View {
                                     }
                                 }
                                 if lane == .combined && !swipe { history }
-                                TimelineView(.periodic(from:.now,by:1)) { tick in
-                                    let flow = DialFlow(state:sample.state,live:live,age:tick.date.timeIntervalSince(sample.date))
-                                    CellPanel(sample:sample,live:flow != .offline,showGrid:gauge != .cells)
-                                        .saturation(flow == .offline ? 0 : 1)
-                                        .opacity(flow == .offline ? 0.65 : 1)
+                                if lane == .details && item.brand == .redodo {
+                                    history
+                                } else {
+                                    cellReadings(sample,live:live,grid:gauge != .cells)
                                 }
                             }
                         } else if current && lane != .controls {
@@ -637,7 +742,7 @@ private struct PackPage: View {
                 }
             }
             .frame(maxWidth:.infinity,alignment:.leading)
-            .padding(.top,cover ? 10 : 16).padding(.bottom,4)
+            .padding(.top,pinnedHeader ? 6 : (cover ? 10 : 16)).padding(.bottom,4)
             .padding(.horizontal,lane == .combined ? 16 : 0)
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
@@ -1062,7 +1167,7 @@ struct DialPanel<Content: View>: View {
                                     Text(date.formatted(date:.numeric,time:.omitted))
                                     Text(date.formatted(date:.omitted,time:.standard))
                                 }
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.68)
                                 .frame(width:side,alignment:.leading)
                                 .accessibilityElement(children:.combine)
                             }
@@ -1083,7 +1188,7 @@ struct DialPanel<Content: View>: View {
 struct ChargeDial: View {
     @Environment(\.frostAmount) private var frost
     var heating = false
-    private var icy:Bool { frost > 0 && flow != .offline && surgeStart == nil }
+    private var icy:Bool { frost > 0 && (flow == .offline || surgeStart == nil) }
     let diameter: CGFloat
     let percent:Int?
     let status:String
@@ -1178,7 +1283,7 @@ struct ChargeDial: View {
                 }
             }.padding(diameter*0.046)
             if icy {
-                FrostLayer(direction:.across,amount:frost,thaw:flow == .charging || heating)
+                FrostLayer(direction:.across,amount:frost,thaw:flow == .charging || (flow != .offline && heating))
                     .mask {
                         HStack(spacing:diameter*0.03) {
                             ForEach(0..<count,id:\.self) { _ in
@@ -1218,7 +1323,7 @@ struct ChargeDial: View {
                 ring.stroke(tint,style:style).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
             }
             if icy {
-                FrostLayer(direction:.ring,amount:frost,thaw:flow == .charging || heating).padding(-5)
+                FrostLayer(direction:.ring,amount:frost,thaw:flow == .charging || (flow != .offline && heating)).padding(-5)
             }
             if !reduceMotion && phase == .active && flow.moving && load > 0 && level > 0 {
                 FlowMarkers(level:level,charging:flow == .charging,rate:surgeStart == nil ? DialFlow.rate(load) : 1.7,color:tint)
@@ -1368,8 +1473,7 @@ private struct RedodoSwitches: View {
                         Text(title).foregroundStyle(quick ? activeTint : Color.primary).font(quick ? .caption.bold() : .subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
                         if !wake, let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(quick ? Color.white : color) }
                     }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? 62 : 112)
-                        .background(surface,in:shape).overlay(shape.fill(activeTint.opacity(quick ? 0.09 : 0.045)))
-                        .overlay(shape.stroke(activeTint.opacity(0.28))).contentShape(shape)
+                        .outputButtonSurface(activeTint,quick:quick)
                 }.buttonStyle(.plain).disabled(!ready).accessibilityHint("Requires confirmation")
             }
         }.onChange(of:state) { _,_ in if pending?.reserve == reserve { pending = nil } }
@@ -1622,8 +1726,8 @@ private struct CellBattery: View {
             ZStack {
                 Color(white:0.035)
                 liquid.clipShape(RoundedRectangle(cornerRadius:5)).padding(2)
-                if frost > 0 && !offline {
-                    FrostLayer(direction:.up,amount:frost,thaw:bubbles || heating)
+                if frost > 0 {
+                    FrostLayer(direction:.up,amount:frost,thaw:!offline && (bubbles || heating))
                         .clipShape(RoundedRectangle(cornerRadius:5)).padding(2)
                 }
                 Capsule().fill(.white.opacity(0.35)).frame(width:2,height:11).offset(x:-14,y:13)
@@ -1661,20 +1765,31 @@ private struct CellVoltageBars: View {
 }
 
 private struct CellPanel: View {
+    @Environment(\.insideLandscape) private var split
+    @Environment(\.shortLandscape) private var short
+    private var strip:Bool { split && sample.redodo != nil && sample.cells.count == 4 }
     let sample: Dashboard
     let live: Bool
     let showGrid: Bool
 
     private func tile(_ index: Int) -> some View {
         let voltage = String(format: "%.3f V", Double(sample.cells[index]) / 1000)
-        return HStack(spacing: 10) {
-            CellBattery(bubbles:live && sample.state == "CHARGING",percent:sample.percent,index:index,offline:!live)
-            VStack(alignment: .leading, spacing: 5) {
+        let layout = strip ? AnyLayout(VStackLayout(spacing:3)) : AnyLayout(HStackLayout(spacing:10))
+        return layout {
+            if !strip || !short { CellBattery(bubbles:live && sample.state == "CHARGING",percent:sample.percent,index:index,offline:!live) }
+            VStack(alignment: strip ? .center : .leading, spacing: 5) {
                 Text("Cell \(index + 1)").font(.subheadline.weight(.medium))
-                Text(voltage).font(.title3.bold().monospacedDigit())
+                Text(voltage).font((strip ? Font.subheadline : Font.title3).bold().monospacedDigit())
+                if strip && short {
+                    ProgressView(value:Double(min(100,max(0,sample.percent))),total:100)
+                        .progressViewStyle(.linear)
+                        .tint(sample.percent <= 10 ? Color.red : sample.percent <= 20 ? Color.orange : accent)
+                        .padding(.horizontal,4)
+                        .animation(.easeInOut(duration:0.35),value:sample.percent)
+                }
             }.lineLimit(1).minimumScaleFactor(0.72)
         }
-        .padding(.vertical, 12).padding(.horizontal, 7)
+        .padding(.vertical, strip ? 5 : 12).padding(.horizontal, strip ? 2 : 7)
         .frame(maxWidth: .infinity)
         .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.08)))
@@ -1694,7 +1809,7 @@ private struct CellPanel: View {
             }
             if showGrid {
                 if !sample.cells.isEmpty {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum:0), spacing:7), count:2), spacing: 7) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum:0), spacing:7), count:strip ? 4 : 2), spacing: 7) {
                         ForEach(sample.cells.indices, id: \.self) { i in tile(i) }
                     }.padding(.horizontal, -7)
                 }
@@ -3039,7 +3154,7 @@ struct Surge {
 enum DashboardLane {
     case combined, controls, details
     static func split(width:CGFloat,height:CGFloat) -> Bool {
-        width >= 680 && height >= 360 && width > height * 1.1
+        width >= 535 && height >= 320 && width > height * 1.1
     }
 }
 

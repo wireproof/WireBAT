@@ -66,6 +66,8 @@ private struct HistorySummary:View {
 }
 
 struct Trends: View {
+    @Environment(\.insideLandscape) private var split
+    @Environment(\.shortLandscape) private var short
     let redodo:Bool
     @AppStorage("temperatureOverlay") private var overlay = false
     let seriesCount: Int
@@ -292,11 +294,13 @@ struct Trends: View {
                  }
              } else { AxisMarks(values:.automatic(desiredCount:4)) }
          }
-         .chartXSelection(value:$cursor).frame(height:compact ? 180 : 194)
+         .chartXSelection(value:$cursor).frame(height:compact ? 180 : (split && !short ? 240 : 194))
     }
 }
 
 struct StationPanel: View {
+    @Environment(\.shortLandscape) private var short
+    @Environment(\.insideLandscape) private var insideLandscape
     @ObservedObject var radio:Radio
     let id:UUID
     let celsius:Bool
@@ -355,59 +359,71 @@ struct StationPanel: View {
             }
         }
     }
+    private func confirmationIcon(_ symbol:String, _ color:Color) -> some View {
+        Image(systemName:symbol)
+            .font(.system(size:17,weight:.bold)).foregroundStyle(color)
+            .frame(maxWidth:.infinity).frame(height:32)
+            .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
+            .frame(height:44).contentShape(Rectangle())
+    }
     func output(_ op:Int,_ title:String,_ key:Int,_ tint:Color,_ now:Date,live:Bool) -> some View {
         let state = latest?.values[Radio.stationKey(op)]
         let on = state == 1
-        let color = live && on ? tint : Color.gray
+        let ready = live && (state == 0 || on)
+        let color = ready && on ? (op == 74 ? lime : Color.cyan) : Color.gray
         let shape = RoundedRectangle(cornerRadius:14)
         return ZStack {
             if let change = pending, change.op == op, change.expiry > now,
                change.session == radio.stationSession, change.expected == state {
-                VStack(spacing:10) {
-                    Text(change.title + "?").font(.subheadline.bold())
-                    HStack(spacing:6) {
+                VStack(spacing:0) {
+                    Text("Confirm?")
+                        .font(.system(size:14,weight:.semibold)).foregroundStyle(.white)
+                        .frame(height:18).offset(y:4)
+                        .accessibilityLabel("Confirm " + change.title + "?")
+                    HStack(spacing:8) {
                         Button { pending = nil } label: {
-                            Image(systemName:"xmark").frame(maxWidth:.infinity,minHeight:44)
+                            confirmationIcon("xmark", .white)
                         }.accessibilityLabel("Cancel")
                         Button {
                             guard pending?.expiry == change.expiry, Date() < change.expiry else { return }
                             pending = nil
                             radio.setStation(id,op:op,value:change.value,expected:change.expected,session:change.session)
                         } label: {
-                            Image(systemName:"checkmark").frame(maxWidth:.infinity,minHeight:44)
+                            confirmationIcon("checkmark", lime)
                         }.accessibilityLabel("Confirm " + change.title)
-                    }.buttonStyle(.bordered)
-                }.padding(.horizontal,6)
-                    .background(color.opacity(0.09),in:shape)
-                    .overlay(shape.stroke(color.opacity(0.25)))
+                    }.buttonStyle(.plain)
+                }.padding(.horizontal,10)
+                    .frame(maxWidth:.infinity).frame(height:62)
+                    .background(Color(white:0.075),in:shape)
+                    .overlay(shape.strokeBorder(lime.opacity(0.55),lineWidth:1))
             } else {
-                HStack(spacing:6) {
-                    Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
+                Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
+                    HStack(spacing:0) {
                         HStack(spacing:4) {
                             Text(title).font(.subheadline.bold()).foregroundStyle(color)
                             Text(on ? "ON" : state == 0 ? "OFF" : "—").foregroundStyle(.white)
                         }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                         .padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:62).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .background(color.opacity(0.09),in:shape)
-                    .overlay(shape.stroke(color.opacity(0.25)))
-                    Text(reading(key))
-                        .font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white)
-                        .lineLimit(1).minimumScaleFactor(0.65)
-                        .frame(width:52,height:62,alignment:.center)
-                        .accessibilityLabel(title + " output " + reading(key))
+                        Spacer(minLength:6)
+                        Text(reading(key))
+                            .font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white)
+                            .lineLimit(1).minimumScaleFactor(0.65)
+                    }.padding(.horizontal,28).frame(maxWidth:.infinity).frame(height:62)
+                     .outputButtonSurface(ready ? tint : Color.gray,
+                                          fill:ready ? (on ? 0.19 : 0.065) : 0.025,
+                                          border:ready ? (on ? 0.5 : 0.22) : 0.12)
                 }
+                .buttonStyle(.plain)
+                .accessibilityHint("Requires confirmation")
             }
-        }.frame(maxWidth:.infinity,minHeight:62)
+        }.frame(maxWidth:.infinity).frame(height:62)
          .tint(color).disabled(state != 0 && state != 1)
     }
     var quickOutputs:some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
-            let live = radio.stationReady && phase == .active && (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
+            let live = radio.stationReady && phase == .active && (0...10).contains(Date().timeIntervalSince(radio.station?.date ?? .distantPast))
             VStack(spacing:6) {
-                if outputFocus == nil || outputFocus == "AC" { output(74,"AC",166,lime,tick.date,live:live) }
-                if outputFocus == nil || outputFocus == "DC" { output(75,"DC",171,.cyan,tick.date,live:live) }
+                if outputFocus == nil || outputFocus == "AC" { output(74,"AC",166,.yellow,tick.date,live:live) }
+                if outputFocus == nil || outputFocus == "DC" { output(75,"DC",171,Color(red:0.25,green:0.59,blue:1),tick.date,live:live) }
             }.disabled(!live)
         }.onDisappear { pending = nil }.onChange(of:phase) { _,_ in pending = nil }
     }
@@ -438,7 +454,6 @@ struct StationPanel: View {
     }
     @ViewBuilder private var dashboard:some View {
         let history = StationGraph(compact:swipe,celsius:celsius,points:radio.logs[id] ?? []).card(vertical:swipe ? 6 : 16)
-        if lane == .details { history }
         if lane != .details {
             DialPanel(date:latest?.date,temperature:latest?.values[185].map { Double($0) }) { diameter in
                 TimelineView(.periodic(from:.now,by:1)) { tick in
@@ -453,7 +468,7 @@ struct StationPanel: View {
             }
             .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
         }
-        if lane != .controls {
+        if short ? lane != .controls : lane != .details {
             HStack {
                 ForEach([173,174],id:\.self) { k in
                     VStack(alignment:.center,spacing:8) {
@@ -463,10 +478,11 @@ struct StationPanel: View {
                 }
             }
         }
-        if lane != .details { controls }
         if lane != .controls {
-            Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
-                .frame(maxWidth:.infinity)
+            if !insideLandscape {
+                Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
+                    .frame(maxWidth:.infinity)
+            }
             LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:3),spacing:8) {
                 ForEach([6,7,8,9,5,2],id:\.self) { i in
                     VStack(spacing:5) {
@@ -476,11 +492,15 @@ struct StationPanel: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
                     }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
-                     .padding(.vertical,12).padding(.horizontal,4)
+                     .padding(.vertical,short ? 5 : 12).padding(.horizontal,4)
                      .background(Color(white:0.08),in:RoundedRectangle(cornerRadius:14))
                      .accessibilityElement(children:.combine)
                 }
             }
+            if lane == .details { history }
+        }
+        if lane != .details { controls }
+        if lane != .controls {
             if lane == .combined && !swipe { history }
             if radio.logErrors.contains(id) { Text("History storage unavailable").foregroundStyle(startOrange) }
         }
@@ -488,6 +508,8 @@ struct StationPanel: View {
 }
 
 private struct StationGraph:View {
+    @Environment(\.insideLandscape) private var split
+    @Environment(\.shortLandscape) private var short
     let compact:Bool
     var metricName:String {
         if key == 187 { return "Charge" }
@@ -552,7 +574,7 @@ private struct StationGraph:View {
                         let n = celsius ? Double(e.value) : Double(e.value)*1.8+32
                         LineMark(x:.value("Time",e.id),y:.value("Temperature",n),series:.value("Session",e.group))
                         PointMark(x:.value("Time",e.id),y:.value("Temperature",n)).symbolSize(6)
-                    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:.automatic(includesZero:false)).foregroundStyle(.pink).frame(height:compact ? 150 : 194)
+                    }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:.automatic(includesZero:false)).foregroundStyle(.pink).frame(height:compact ? 150 : (split && !short ? 240 : 194))
                 } else { Text("No temperature recorded in this range.").foregroundStyle(.secondary) }
             } else if series.isEmpty { EmptyView() }
             else {
@@ -560,7 +582,7 @@ private struct StationGraph:View {
                     LineMark(x:.value("Time",e.id),y:.value("Reading",e.value),series:.value("Session",e.group))
                     PointMark(x:.value("Time",e.id),y:.value("Reading",e.value)).symbolSize(6)
                 }.chartXAxis { AxisMarks(values:.automatic(desiredCount:2)) }.chartYScale(domain:0...(key == 187 ? 100 : max(10,series.map(\.value).max() ?? 0)))
-                .foregroundStyle(key == 187 ? lime : Color.cyan).frame(height:compact ? 180 : 194)
+                .foregroundStyle(key == 187 ? lime : Color.cyan).frame(height:compact ? 180 : (split && !short ? 240 : 194))
             }
         }.tint(lime)
     }

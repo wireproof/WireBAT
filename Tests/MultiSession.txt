@@ -482,7 +482,13 @@ assert(crank.start == nil)
 print("PASS Redodo surge timing, reset and reduced motion")
 
 assert(DashboardLane.split(width:840,height:510))
+assert(DashboardLane.split(width:864,height:610))
+assert(DashboardLane.split(width:948,height:610))
+assert(!DashboardLane.split(width:667,height:810))
 assert(DashboardLane.split(width:700,height:395))
+assert(DashboardLane.split(width:594,height:420))
+assert(DashboardLane.split(width:678,height:465))
+assert(!DashboardLane.split(width:465,height:678))
 assert(!DashboardLane.split(width:645,height:765))
 assert(!DashboardLane.split(width:760,height:280))
 assert(!DashboardLane.split(width:355,height:600))
@@ -518,6 +524,7 @@ for count in [1,4,5] {
 }
 print("PASS solid, grouped and five-bar fills preserve percentage")
 
+assert(DialTemperature.frost(2,limit:5) > 0) // Saved 35.6 F reading
 assert(DialTemperature.frost(nil,limit:nil) == 0)
 assert(DialTemperature.frost(.nan,limit:5) == 0)
 assert(DialTemperature.frost(6,limit:5) == 0)

@@ -5,6 +5,8 @@ struct BatterySettings: View {
     @ObservedObject var radio: Radio
     let item: BatteryRecord
     @Binding var ampLimit: Int
+    @AppStorage("extraWideCover") private var extraWideCover = false
+    @AppStorage("settingsInHeader") private var settingsInHeader = true
     @State private var rating = ""
     @State private var limitEntry = ""
     @AppStorage("useCelsius") private var celsius = false
@@ -42,6 +44,12 @@ struct BatterySettings: View {
                 }.disabled(device == nil || !radio.available || radio.capturing)
                 ThemeSettings(id:item.id,brand:item.brand).id(item.id)
                 Section("Display") {
+                    Toggle("Extra Wide Cover Screen",isOn:$extraWideCover)
+                    Text("Extend the dashboard below the status icons for all batteries. Settings and Add stay at the top in portrait on the cover screen.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Toggle("Settings in Header",isOn:$settingsInHeader)
+                    Text("Applies to all batteries. Turn off to restore the original settings button and spacing.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Picker("Temperature",selection:$celsius) {
                         Text("Fahrenheit °F").tag(false)
                         Text("Celsius °C").tag(true)
