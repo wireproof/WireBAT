@@ -5,6 +5,10 @@ iOS 17+ · watchOS 10+ · 0.19.64 (99)
 
 WireBAT connects directly to nearby batteries over Bluetooth. Check how much power is coming in, see which ports are drawing it, and compare the latest reading with your history. No cloud account is required.
 
+[**Download the unsigned IPA**](https://github.com/wireproof/WireBAT/releases/download/v0.19.64/WireBAT-0.19.64-99-unsigned.ipa) · [Release notes and SHA-256 checksum](https://github.com/wireproof/WireBAT/releases/tag/v0.19.64)
+
+For personal use. Sign the app and its embedded targets with your own provisioning profiles before installation.
+
 ![Anker SOLIX C300 with AC and DC controls, six port readings and a charge history chart](docs/screenshots/anker-landscape.jpg)
 
 [Dashboard gallery](#dashboard-gallery) · [Getting started](#getting-started) · [Build history](CHANGELOG.md) · [Testing and Bluetooth profiles](docs/technical-notes.md)
