@@ -303,6 +303,7 @@ struct StationPanel: View {
     let lane:DashboardLane
     let swipe:Bool
     var outputsOnly = false
+    var outputFocus:String? = nil
     @Environment(\.historyFace) private var historyVisible
     @Environment(\.scenePhase) private var phase
     @State private var showingSOS = false
@@ -358,6 +359,7 @@ struct StationPanel: View {
         let state = latest?.values[Radio.stationKey(op)]
         let on = state == 1
         let color = live && on ? tint : Color.gray
+        let shape = RoundedRectangle(cornerRadius:14)
         return ZStack {
             if let change = pending, change.op == op, change.expiry > now,
                change.session == radio.stationSession, change.expected == state {
@@ -376,27 +378,36 @@ struct StationPanel: View {
                         }.accessibilityLabel("Confirm " + change.title)
                     }.buttonStyle(.bordered)
                 }.padding(.horizontal,6)
+                    .background(color.opacity(0.09),in:shape)
+                    .overlay(shape.stroke(color.opacity(0.25)))
             } else {
-                Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
-                    HStack(spacing:4) {
-                        Text(title).font(.subheadline.bold()).foregroundStyle(color)
-                        Text(reading(key)).foregroundStyle(.white)
-                        Text(on ? "ON" : state == 0 ? "OFF" : "—").foregroundStyle(.white)
-                    }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                     .padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:62).contentShape(Rectangle())
+                HStack(spacing:6) {
+                    Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
+                        HStack(spacing:4) {
+                            Text(title).font(.subheadline.bold()).foregroundStyle(color)
+                            Text(on ? "ON" : state == 0 ? "OFF" : "—").foregroundStyle(.white)
+                        }.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                         .padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:62).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(color.opacity(0.09),in:shape)
+                    .overlay(shape.stroke(color.opacity(0.25)))
+                    Text(reading(key))
+                        .font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white)
+                        .lineLimit(1).minimumScaleFactor(0.65)
+                        .frame(width:52,height:62,alignment:.center)
+                        .accessibilityLabel(title + " output " + reading(key))
                 }
             }
         }.frame(maxWidth:.infinity,minHeight:62)
-         .background(color.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
-         .overlay(RoundedRectangle(cornerRadius:14).stroke(color.opacity(0.25)))
          .tint(color).disabled(state != 0 && state != 1)
     }
     var quickOutputs:some View {
         TimelineView(.periodic(from:.now,by:1)) { tick in
             let live = radio.stationReady && phase == .active && (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
             VStack(spacing:6) {
-                output(74,"AC",166,lime,tick.date,live:live)
-                output(75,"DC",171,.cyan,tick.date,live:live)
+                if outputFocus == nil || outputFocus == "AC" { output(74,"AC",166,lime,tick.date,live:live) }
+                if outputFocus == nil || outputFocus == "DC" { output(75,"DC",171,.cyan,tick.date,live:live) }
             }.disabled(!live)
         }.onDisappear { pending = nil }.onChange(of:phase) { _,_ in pending = nil }
     }

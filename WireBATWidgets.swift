@@ -6,6 +6,9 @@ struct Snapshot:TimelineEntry {
     let date = Date()
     let packs:[WidgetPack]
     var missing = false
+    #if os(iOS)
+    var options: MetricEntry? = nil
+    #endif
 }
 struct BatteryChoice: AppEntity {
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Battery"
@@ -35,6 +38,14 @@ struct BatteryQuery: EntityQuery {
 struct ChooseBattery: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Choose Battery"
     @Parameter(title:"Battery") var battery:BatteryChoice?
+    #if os(iOS)
+    @Parameter(title:"Left Side") var face:BatteryFace?
+    @Parameter(title:"Right Side") var panel:RightPanel?
+    @Parameter(title:"Top left",default:Stat.input) var first:Stat
+    @Parameter(title:"Top right",default:Stat.output) var second:Stat
+    @Parameter(title:"Bottom left",default:Stat.charge) var third:Stat
+    @Parameter(title:"Bottom right",default:Stat.temperature) var fourth:Stat
+    #endif
 }
 
 struct Provider: AppIntentTimelineProvider {
@@ -55,7 +66,11 @@ struct Provider: AppIntentTimelineProvider {
     func snapshot(for configuration:ChooseBattery,in context:Context) async -> Snapshot {
         let packs = WidgetData.selected(WidgetData.read(),id:configuration.battery?.id)
         if packs.isEmpty && context.isPreview && configuration.battery == nil { return placeholder(in:context) }
-        return Snapshot(packs:packs,missing:configuration.battery != nil && packs.isEmpty)
+        var entry = Snapshot(packs:packs,missing:configuration.battery != nil && packs.isEmpty)
+        #if os(iOS)
+        entry.options = MetricEntry(pack:packs.first,stats:[configuration.first,configuration.second,configuration.third,configuration.fourth],face:configuration.face,panel:configuration.panel)
+        #endif
+        return entry
     }
     func timeline(for configuration:ChooseBattery,in context:Context) async -> Timeline<Snapshot> {
         let entry = await snapshot(for:configuration,in:context)
@@ -63,18 +78,34 @@ struct Provider: AppIntentTimelineProvider {
     }
 }
 
+private struct ReadingAge: View {
+    let date: Date?
+    var body: some View {
+        Group {
+            if let date {
+                Text(date, style: .timer)
+                    .accessibilityLabel(Text("Time since last reading"))
+                    .accessibilityValue(Text(date, style: .relative))
+            } else {
+                Text("No reading")
+            }
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private func batteryURL(_ pack:WidgetPack?) -> URL? {
+    pack?.id.flatMap { URL(string:"wirebat://battery/" + $0.uuidString) }
+}
 struct StatusWidgetView:View {
     @Environment(\.widgetFamily) private var family
     let entry:Snapshot
     let lime = Color(red:0.19,green:0.93,blue:0.33)
-    func age(_ pack:WidgetPack) -> some View {
-        HStack(spacing:4) {
-            Image(systemName:"clock")
-            if let stamp = pack.date {
-                Text(stamp,style:.relative)
-            } else { Text("No reading") }
-        }.font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-    }
     func metric(_ name:String,_ value:String,_ color:Color) -> some View {
         VStack(spacing:3) {
             Text(name).font(.caption2).foregroundStyle(.secondary)
@@ -98,9 +129,9 @@ struct StatusWidgetView:View {
                     metric("Input",pack.flow(true),lime)
                     metric("Output",pack.flow(false),.cyan)
                 }
-            } else { age(pack) }
+            } else { ReadingAge(date: pack.date) }
             #else
-            age(pack)
+            ReadingAge(date: pack.date)
             #endif
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -121,14 +152,14 @@ struct StatusWidgetView:View {
         if pack.redodo, let id = pack.id {
             VStack(spacing:5) {
                 HStack(spacing:5) {
-                    shortcut(id,"Wake","sunrise.fill",.blue)
+                    shortcut(id,"Discharge","bolt.horizontal.fill",lime)
                     shortcut(id,"Reserve","battery.25percent",.orange)
                 }
                 HStack(spacing:5) {
-                    shortcut(id,"Discharge","bolt.horizontal.fill",lime)
+                    shortcut(id,"Wake","sunrise.fill",.blue)
                     shortcut(id,"Emergency","bolt.shield.fill",.red)
                 }
-                age(pack).minimumScaleFactor(0.75).multilineTextAlignment(.center)
+                ReadingAge(date: pack.date)
             }.frame(maxWidth:.infinity)
         } else if pack.station {
             VStack(spacing:10) {
@@ -175,7 +206,7 @@ struct StatusWidgetView:View {
                     VStack(alignment:.leading) {
                         Text(pack.name).font(.headline).lineLimit(1)
                         Text(pack.charge + " · " + (pack.station ? pack.power : pack.voltage)).bold()
-                        age(pack)
+                        ReadingAge(date: pack.date)
                     }
                 #if os(watchOS)
                 case .accessoryCorner:
@@ -185,10 +216,15 @@ struct StatusWidgetView:View {
                 case .systemSmall: summary(pack)
                 default:
                     VStack(spacing:12) {
-                        HStack(spacing:12) {
-                            summary(pack)
-                            Divider().frame(height:90)
-                            details(pack)
+                        if let options = entry.options, options.face != nil || options.panel != nil {
+                            SplitBattery(pack:pack,options:options,defaultCircle:false,defaultControls:pack.redodo)
+                                .frame(maxHeight:family == .systemLarge ? 150 : .infinity)
+                        } else {
+                            HStack(spacing:12) {
+                                summary(pack)
+                                Divider().frame(height:90)
+                                details(pack)
+                            }
                         }
                         if family == .systemLarge {
                             Divider()
@@ -202,7 +238,7 @@ struct StatusWidgetView:View {
                                     HStack {
                                         VStack(alignment:.leading) {
                                             Text(other.name).font(.subheadline.bold()).lineLimit(1)
-                                            age(other)
+                                            ReadingAge(date: other.date)
                                         }
                                         Spacer()
                                         Text(other.station ? other.power : other.voltage).font(.caption)
@@ -219,6 +255,9 @@ struct StatusWidgetView:View {
                 Image(systemName:"battery.0percent").accessibilityLabel(entry.missing ? "Choose another battery" : "Open WireBAT")
             } else { Label(entry.missing ? "Choose another battery" : "Open WireBAT",systemImage:"battery.100percent.bolt").font(.caption.bold()).minimumScaleFactor(0.6) }
         }.monospacedDigit().privacySensitive()
+        #if os(iOS)
+        .widgetURL(batteryURL(entry.packs.first))
+        #endif
         .containerBackground(for:.widget) { Color(red:0.055,green:0.075,blue:0.065) }
         .environment(\.colorScheme,.dark)
     }
@@ -248,6 +287,16 @@ struct WireBATWidgets:Widget {
 }
 
 #if os(iOS)
+enum BatteryFace:String, AppEnum {
+    case circle, bar
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Battery Display"
+    static var caseDisplayRepresentations: [BatteryFace:DisplayRepresentation] = [.circle:"Circle",.bar:"Bar"]
+}
+enum RightPanel:String, AppEnum {
+    case stats, controls
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Right Side"
+    static var caseDisplayRepresentations: [RightPanel:DisplayRepresentation] = [.stats:"Stats",.controls:"Controls"]
+}
 enum Stat: String, AppEnum {
     case charge, input, output, power, volts, temperature, board, duration
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Statistic"
@@ -272,15 +321,21 @@ enum Stat: String, AppEnum {
 struct MetricChoices: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Battery and statistics"
     @Parameter(title:"Battery") var battery:BatteryChoice?
+    #if os(iOS)
+    @Parameter(title:"Left Side") var face:BatteryFace?
+    @Parameter(title:"Right Side") var panel:RightPanel?
     @Parameter(title:"Top left",default:Stat.input) var first:Stat
     @Parameter(title:"Top right",default:Stat.output) var second:Stat
     @Parameter(title:"Bottom left",default:Stat.charge) var third:Stat
     @Parameter(title:"Bottom right",default:Stat.temperature) var fourth:Stat
+    #endif
 }
 struct MetricEntry:TimelineEntry {
     let date = Date()
     let pack:WidgetPack?
     let stats:[Stat]
+    var face:BatteryFace? = nil
+    var panel:RightPanel? = nil
 }
 struct MetricProvider:AppIntentTimelineProvider {
     func placeholder(in context:Context) -> MetricEntry {
@@ -289,7 +344,7 @@ struct MetricProvider:AppIntentTimelineProvider {
     func snapshot(for configuration:MetricChoices,in context:Context) async -> MetricEntry {
         let pack = WidgetData.selected(WidgetData.read(),id:configuration.battery?.id).first
         if pack == nil && context.isPreview && configuration.battery == nil { return placeholder(in:context) }
-        return MetricEntry(pack:pack,stats:[configuration.first,configuration.second,configuration.third,configuration.fourth])
+        return MetricEntry(pack:pack,stats:[configuration.first,configuration.second,configuration.third,configuration.fourth],face:configuration.face,panel:configuration.panel)
     }
     func timeline(for configuration:MetricChoices,in context:Context) async -> Timeline<MetricEntry> {
         Timeline(entries:[await snapshot(for:configuration,in:context)],policy:.after(Date().addingTimeInterval(900)))
@@ -302,26 +357,52 @@ struct DialWidget: Widget {
 struct TilesWidget: Widget {
     var body:some WidgetConfiguration { metricConfiguration(ring:false) }
 }
-private func metricConfiguration(ring:Bool) -> some WidgetConfiguration {
-        AppIntentConfiguration(kind:ring ? "WireBATDial" : "WireBATTiles",intent:MetricChoices.self,provider:MetricProvider()) { entry in
-            Group {
-                if let p = entry.pack {
+private struct SplitBattery:View {
+    @Environment(\.widgetFamily) private var family
+    let pack:WidgetPack
+    let options:MetricEntry
+    let defaultCircle:Bool
+    let defaultControls:Bool
+    var body:some View {
+        let p = pack
+        let classic = StatusWidgetView(entry:Snapshot(packs:[p]))
+        let showBattery = family != .systemSmall
+        let circle = showBattery && (options.face.map { $0 == .circle } ?? defaultCircle)
+        let controls = showBattery && (p.station || p.redodo) && (options.panel.map { $0 == .controls } ?? defaultControls)
                     HStack(spacing:12) {
-                        if ring {
+                        if circle {
                             ZStack {
                                 Circle().stroke(.gray.opacity(0.25),lineWidth:8)
                                 Circle().trim(from:0,to:CGFloat(min(100,max(0,p.percent ?? 0)))/100)
                                     .stroke(Color(red:0.19,green:0.93,blue:0.33),style:StrokeStyle(lineWidth:8,lineCap:.round))
                                     .rotationEffect(.degrees(-90))
-                                Text(p.charge).contentTransition(.numericText()).font(.title2.bold())
+                                VStack(spacing:2) {
+                                    if controls {
+                                        Text(p.name).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                                    }
+                                    Text(p.charge).contentTransition(.numericText()).font(.title2.bold())
+                                }.padding(.horizontal,12)
                             }.animation(.easeInOut(duration:0.65),value:p.percent).aspectRatio(1,contentMode:.fit).padding(5)
+                        } else if showBattery {
+                            classic.summary(p)
                         }
+                        if controls, let id = p.id {
+                            if p.redodo {
+                                classic.details(p)
+                            } else {
+                                VStack(spacing:5) {
+                                    classic.shortcut(id,"AC","poweroutlet.type.b",.green)
+                                    classic.shortcut(id,"DC","car.fill",.cyan)
+                                    if circle { ReadingAge(date:p.date) }
+                                }.frame(maxWidth:.infinity)
+                            }
+                        } else {
                         VStack(spacing:4) {
-                            Text(p.name).font(.caption.bold())
+                            if circle || !showBattery { Text(p.name).font(.caption.bold()) }
                             ForEach(0..<2,id:\.self) { row in
                                 HStack(spacing:4) {
                                     ForEach(0..<2,id:\.self) { col in
-                                        let reading = entry.stats[row*2+col].reading(p)
+                                        let reading = options.stats[row*2+col].reading(p)
                                         VStack(spacing:1) {
                                             Text(reading.0).font(.caption2).foregroundStyle(.secondary)
                                             Text(reading.1).contentTransition(.numericText()).font(.subheadline.bold()).foregroundStyle(reading.2)
@@ -330,14 +411,22 @@ private func metricConfiguration(ring:Bool) -> some WidgetConfiguration {
                                     }
                                 }
                             }
-                            if let date = p.date { Text(date,style:.relative).font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth:.infinity,alignment:.center) }
+                            if circle || !showBattery || p.redodo { ReadingAge(date: p.date) }
                         }.frame(maxWidth:.infinity)
+                        }
                     }.lineLimit(1).minimumScaleFactor(0.6).monospacedDigit()
+    }
+}
+private func metricConfiguration(ring:Bool) -> some WidgetConfiguration {
+        AppIntentConfiguration(kind:ring ? "WireBATDial" : "WireBATTiles",intent:MetricChoices.self,provider:MetricProvider()) { entry in
+            Group {
+                if let p = entry.pack {
+                    SplitBattery(pack:p,options:entry,defaultCircle:ring,defaultControls:false)
                 } else { Text("Choose a saved battery").font(.caption) }
-            }.privacySensitive().containerBackground(for:.widget) { Color(red:0.055,green:0.075,blue:0.065) }
+            }.widgetURL(batteryURL(entry.pack)).privacySensitive().containerBackground(for:.widget) { Color(red:0.055,green:0.075,blue:0.065) }
              .environment(\.colorScheme,.dark)
         }.configurationDisplayName(ring ? "Charge Dial" : "Battery Tiles")
-         .description("Choose a battery and four statistics. Unsupported readings show a dash.")
+         .description("Choose a battery, display and stats or controls. Controls require a supported battery and a medium widget.")
          .supportedFamilies(ring ? [.systemMedium] : [.systemSmall,.systemMedium])
 }
 #endif

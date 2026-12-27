@@ -517,3 +517,22 @@ for count in [1,4,5] {
     }
 }
 print("PASS solid, grouped and five-bar fills preserve percentage")
+
+assert(DialTemperature.frost(nil,limit:nil) == 0)
+assert(DialTemperature.frost(.nan,limit:5) == 0)
+assert(DialTemperature.frost(6,limit:5) == 0)
+assert(DialTemperature.frost(5,limit:5) > 0)
+assert(DialTemperature.frost(0,limit:5) > DialTemperature.frost(5,limit:5))
+assert(DialTemperature.frost(-5,limit:5) == 1)
+assert(DialTemperature.frost(-40,limit:nil) == 1)
+for column in 0...96 {
+    var previous = 0.0
+    for frame in 0...100 {
+        let edge = DialTemperature.iceEdge(Double(frame)/100, position:Double(column)/96)
+        assert(edge >= previous && edge <= 1 && (frame != 0 || edge == 0))
+        previous = edge
+    }
+    assert(previous == 1)
+}
+print("PASS full casing frost advances monotonically across all 97 samples")
+print("PASS frost limits and missing temperature")

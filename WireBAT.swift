@@ -14,30 +14,53 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
     @StateObject private var radio = Fleet()
     @State private var historyVisible = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @GestureState(resetTransaction:Transaction(animation:.snappy(duration:0.28))) private var pageDrag: CGFloat = 0
+    private enum DragTarget { case page, history, vertical }
+    @GestureState private var dragging = false
+    @State private var target: DragTarget?
+    @State private var pageDrag: CGFloat = 0
+    @State private var chartDrag: CGFloat = 0
     @State private var swipeZone = CGRect.zero
 
-    private func changeBattery(_ step:Int) {
+    private func changeBattery(_ step:Int, history:Bool? = nil) {
         let ids = radio.records.map { $0.id.uuidString } + ["add"]
-        guard let index = ids.firstIndex(of:radio.page), ids.indices.contains(index+step) else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration:0.28)) {
-            radio.page = ids[index+step]
+        target = nil
+        withAnimation(reduceMotion ? nil : .smooth(duration:0.26)) {
+            pageDrag = 0
+            chartDrag = 0
+            if let history { historyVisible = history }
+            if step != 0, let index = ids.firstIndex(of:radio.page), ids.indices.contains(index+step) {
+                radio.page = ids[index+step]
+            }
         }
     }
-
     private func pageGesture(width:CGFloat) -> some Gesture {
-        DragGesture(minimumDistance:14,coordinateSpace:.global)
-            .updating($pageDrag) { value, drag, transaction in
+        DragGesture(minimumDistance:10,coordinateSpace:.global)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { value in
                 let dx = value.translation.width
-                guard !reduceMotion, abs(dx) > abs(value.translation.height)*1.2 else { return }
-                if swipeZone.insetBy(dx:24,dy:0).contains(value.startLocation) && historyVisible != (dx < 0) { return }
-                let ids = radio.records.map { $0.id.uuidString } + ["add"]
-                guard let index = ids.firstIndex(of:radio.page) else { return }
-                transaction.animation = nil
-                drag = ids.indices.contains(index + (dx < 0 ? 1 : -1)) ? min(width,max(-width,dx)) : dx*0.12
-            }.onEnded(finishSwipe)
+                let inside = swipeZone.insetBy(dx:24,dy:0).contains(value.startLocation)
+                let owner = target ?? (abs(dx) <= abs(value.translation.height) * 1.15 ? .vertical :
+                    inside && historyVisible != (dx < 0) ? .history : .page)
+                if target == nil { target = owner }
+                guard !reduceMotion else { return }
+                switch owner {
+                case .vertical: return
+                case .history: chartDrag = historyVisible ? max(0,dx) : min(0,dx)
+                case .page:
+                    let index = radio.records.firstIndex { $0.id.uuidString == radio.page } ?? radio.records.count
+                    let edge = dx > 0 ? index == 0 : index == radio.records.count
+                    pageDrag = edge ? dx * 0.12 : min(width,max(-width,dx))
+                }
+            }.onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > 12, max(abs(dx),abs(value.predictedEndTranslation.width)) > 36 else { changeBattery(0); return }
+                switch target {
+                case .history: changeBattery(0,history:dx < 0)
+                case .page: changeBattery(dx < 0 ? 1 : -1)
+                default: changeBattery(0)
+                }
+            }
     }
-
     private func batteryPages(size:CGSize,rail:EdgeInsets) -> some View {
         let ids = radio.records.map { $0.id.uuidString } + ["add"]
         let selected = ids.firstIndex(of:radio.page) ?? ids.count-1
@@ -54,6 +77,7 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                         }
                     }
                     .environmentObject(radio)
+                    .environment(\.historyTranslation,distance == 0 ? chartDrag : 0)
                     .environment(\.historyFace,distance == 0 && historyVisible)
                     .frame(width:size.width,height:size.height)
                     .clipped()
@@ -69,17 +93,6 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
         }
         .clipped()
     }
-    private func finishSwipe(_ drag:DragGesture.Value) {
-        let dx = drag.translation.width
-        guard abs(dx) > 15, abs(dx) > abs(drag.translation.height)*1.2,
-              max(abs(dx),abs(drag.predictedEndTranslation.width)) > 32 else { return }
-        let inside = swipeZone.insetBy(dx:24,dy:0).contains(drag.startLocation)
-        if inside && historyVisible != (dx < 0) {
-            withAnimation(reduceMotion ? nil : .snappy(duration:0.28)) { historyVisible = dx < 0 }
-        } else {
-            changeBattery(dx < 0 ? 1 : -1)
-        }
-    }
     @Environment(\.scenePhase) private var phase
     private var selectedPack: BatteryRecord? {
         radio.records.first { $0.id.uuidString == radio.page }
@@ -93,9 +106,10 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                     VStack(spacing:0) {
                         GeometryReader { page in
                             batteryPages(size:page.size,rail:rail)
-                            .onPreferenceChange(HistoryZone.self) { if pageDrag == 0 { swipeZone = $0 } }
+                            .onPreferenceChange(HistoryZone.self) { if target == nil { swipeZone = $0 } }
                             .contentShape(Rectangle())
                             .simultaneousGesture(pageGesture(width:page.size.width))
+                            .onChange(of:dragging) { _, active in if !active && target != nil { changeBattery(0) } }
                             .accessibilityScrollAction { edge in
                                 if edge == .trailing { changeBattery(1) }
                                 if edge == .leading { changeBattery(-1) }
@@ -129,6 +143,7 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                             }.buttonStyle(.plain)
                         }
                     }
+                    .padding(.bottom,rail.leading + rail.trailing > 0 ? -max(0,bounds.safeAreaInsets.bottom - 12) : 0)
                     .ignoresSafeArea(.container, edges: rail.leading + rail.trailing > 0 ? .horizontal : [])
                 }
             }.background(background)
@@ -147,10 +162,19 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
             }
             }.preferredColorScheme(.dark).tint(accent)
              .onOpenURL { url in
-                 guard url.scheme == "wirebat", url.host == "controls",
-                       url.pathComponents.count == 3,
-                       ["Wake","Discharge","Reserve","Emergency"].contains(url.lastPathComponent),
-                       let pack = radio.records.first(where:{ $0.id.uuidString == url.pathComponents[1] && $0.brand == .redodo }) else { return }
+                 guard url.scheme == "wirebat" else { return }
+                 if url.host == "battery", url.pathComponents.count == 2,
+                    let pack = radio.records.first(where: { $0.id.uuidString == url.lastPathComponent }) {
+                     settingsPack = nil
+                     controlPack = nil
+                     historyVisible = false
+                     radio.page = pack.id.uuidString
+                     return
+                 }
+                 guard url.host == "controls", url.pathComponents.count == 3,
+                       let pack = radio.records.first(where:{ $0.id.uuidString == url.pathComponents[1] }),
+                       (pack.brand == .redodo && ["Wake","Discharge","Reserve","Emergency"].contains(url.lastPathComponent)) ||
+                       (pack.brand == .anker && ["AC","DC"].contains(url.lastPathComponent)) else { return }
                  settingsPack = nil
                  radio.page = pack.id.uuidString
                  focus = url.lastPathComponent
@@ -161,7 +185,11 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                      ScrollView {
                          Text(pack.name).font(.headline)
                          Text(focus == "Reserve" ? "Power Reserve" : focus == "Emergency" ? "Emergency Discharge" : focus)
-                         RedodoSwitches(radio:session,id:pack.id,connected:true,focus:focus).id(focus)
+                         if pack.brand == .anker {
+                             StationPanel(radio:session,id:pack.id,celsius:false,lane:.controls,swipe:false,outputsOnly:true,outputFocus:focus).id(focus)
+                         } else {
+                             RedodoSwitches(radio:session,id:pack.id,connected:true,focus:focus).id(focus)
+                         }
                          Button("Done") { controlPack = nil }
                      }.padding()
                  }
@@ -245,8 +273,13 @@ private struct HistoryZone: PreferenceKey {
     static var defaultValue: CGRect { .zero }
     static func reduce(value:inout CGRect,nextValue:()->CGRect) { let next = nextValue(); if !next.isEmpty { value = next } }
 }
+private struct HistoryTranslation: EnvironmentKey { static let defaultValue:CGFloat = 0 }
 private struct HistoryFace: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
+    var historyTranslation: CGFloat {
+        get { self[HistoryTranslation.self] }
+        set { self[HistoryTranslation.self] = newValue }
+    }
     var historyFace: Bool {
         get { self[HistoryFace.self] }
         set { self[HistoryFace.self] = newValue }
@@ -256,8 +289,7 @@ private struct HistorySlider<Gauge: View, Graph: View>: View {
     let gauge: Gauge
     let graph: Graph
     let showingHistory: Bool
-    @GestureState(resetTransaction:Transaction(animation:.snappy(duration:0.28))) private var translation: CGFloat = 0
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.historyTranslation) private var translation
 
     var body: some View {
         // Only the gauge sets the card height, even when History expands.
@@ -274,14 +306,6 @@ private struct HistorySlider<Gauge: View, Graph: View>: View {
                 .allowsHitTesting(showingHistory).accessibilityHidden(!showingHistory)
             }
         .contentShape(Rectangle())
-        .simultaneousGesture(DragGesture(minimumDistance:14).updating($translation) { value, shift, transaction in
-            let dx = value.translation.width
-            guard !reduceMotion, abs(dx) > abs(value.translation.height)*1.2,
-                  (dx < 0) != showingHistory else { return }
-            transaction.animation = nil
-            shift = dx
-        })
-        .animation(reduceMotion ? nil : .snappy(duration:0.28),value:showingHistory)
     }
 }
 
@@ -327,6 +351,33 @@ extension View {
     }
 }
 
+private struct BatteryConnectionRow: Layout {
+    private func widths(_ width: CGFloat) -> (CGFloat, CGFloat) {
+        let available = max(0, width - 10)
+        let extra = min(12, max(0, available / 2 - 154))
+        return (available / 2 + extra, available / 2 - extra)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width: CGFloat = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? 362
+        let (left, right) = widths(width)
+        let height: CGFloat = zip(subviews, [left, right]).map { view, w in
+            view.sizeThatFits(ProposedViewSize(width:w, height:nil)).height
+        }.max() ?? 0
+        return CGSize(width:width, height:height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let (left, right) = widths(bounds.width)
+        var x = bounds.minX
+        for (view, w) in zip(subviews, [left, right]) {
+            view.place(at:CGPoint(x:x, y:bounds.midY), anchor:.leading,
+                       proposal:ProposedViewSize(width:w, height:nil))
+            x += w + 10
+        }
+    }
+}
+
 private struct PackPage: View {
     @Environment(\.historyFace) private var historyVisible
     @AppStorage private var swipeHistory: Bool
@@ -337,7 +388,7 @@ private struct PackPage: View {
     @AppStorage private var threshold:Int
     @AppStorage private var ratedAh: Double
     @AppStorage private var ampLimit: Int
-    @AppStorage private var coldLimit: Int
+    private var packHeat:HeatPreferences
     @AppStorage private var theme: ChargeTheme
     @AppStorage private var gauge: GaugeLayout
     @AppStorage private var iconSize: Double
@@ -353,7 +404,7 @@ private struct PackPage: View {
         _iconSize = AppStorage(wrappedValue:100.0,"iconSize." + (record?.id.uuidString ?? "picker"))
         _bars = AppStorage(wrappedValue:true,"bars." + (record?.id.uuidString ?? "picker"))
         _theme = AppStorage(wrappedValue:.electric,"chargeTheme." + (record?.id.uuidString ?? "picker"))
-        _coldLimit = AppStorage(wrappedValue:HeatRange.high,"heatHigh." + (record?.id.uuidString ?? "picker"))
+        packHeat = HeatPreferences(record?.id ?? UUID())
         _ampLimit = AppStorage(wrappedValue:100,"ampLimit." + (record?.id.uuidString ?? "picker"))
     }
     private func dashboard(_ item:BatteryRecord) -> Dashboard? {
@@ -381,39 +432,40 @@ private struct PackPage: View {
         }
     }
     private func connectionCard(_ item:BatteryRecord) -> some View {
-        HStack(spacing:10) {
-                            VStack(alignment:.leading, spacing:8) {
-                                Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
-                                Text(item.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                                HStack(spacing:6) {
-                                    connectionAction(connecting ? "Cancel" : current ? "Disconnect" : "Connect",item)
-                                    Group {
-                                        if connecting {
-                                            Text(radio.status).lineLimit(2)
-                                        } else if current {
-                                            VStack(alignment:.leading,spacing:2) {
-                                                Text("Connected").foregroundStyle(accent)
-                                                Text(radio.status).foregroundStyle(.white).lineLimit(2)
-                                            }
-                                        } else {
-                                            Button {
-                                                if item.brand == .redodo { radio.setRedodoLink(true,for:item) }
-                                                else { radio.reconnect(item) }
-                                            } label: {
-                                                VStack(alignment:.leading,spacing:2) {
-                                                    Text("Disconnected").foregroundStyle(.red)
-                                                    Text("Tap to connect").foregroundStyle(.white)
-                                                }.frame(minHeight:44).contentShape(Rectangle())
-                                            }.buttonStyle(.plain).disabled(!radio.ready)
-                                        }
-                                    }
-                                    .font(.system(size:13,weight:.semibold))
-                                    .multilineTextAlignment(.leading)
-                                    .minimumScaleFactor(0.8)
-                                    .frame(maxWidth:.infinity,alignment:.leading)
-                                }
-                            }.padding(.horizontal,10).padding(.vertical,16).frame(maxWidth:.infinity,alignment:.leading)
-                             .background(surface,in:RoundedRectangle(cornerRadius:18))
+        BatteryConnectionRow {
+            VStack(alignment:.leading, spacing:8) {
+                Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
+                Text(item.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                HStack(spacing:6) {
+                    connectionAction(connecting ? "Cancel" : current ? "Disconnect" : "Connect",item)
+                    Group {
+                        if connecting {
+                            Text(radio.status).lineLimit(2)
+                        } else if current {
+                            VStack(alignment:.leading,spacing:2) {
+                                Text("Connected").foregroundStyle(accent)
+                                Text(radio.status).foregroundStyle(.white).lineLimit(2)
+                            }
+                        } else {
+                            Button {
+                                if item.brand == .redodo { radio.setRedodoLink(true,for:item) }
+                                else { radio.reconnect(item) }
+                            } label: {
+                                VStack(alignment:.leading,spacing:2) {
+                                    Text("Disconnected").foregroundStyle(.red)
+                                    Text("Tap to connect").foregroundStyle(.white)
+                                }.frame(minHeight:44).contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(!radio.ready)
+                        }
+                    }
+                    .font(.system(size:13,weight:.semibold))
+                    .multilineTextAlignment(.leading)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                        .frame(height:44)
+                }
+            }.padding(.horizontal,10).padding(.vertical,16).frame(maxWidth:.infinity,alignment:.leading)
+             .background(surface,in:RoundedRectangle(cornerRadius:18))
             if item.brand == .redodo {
                 RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true).frame(maxWidth:.infinity)
             } else if item.brand == .anker {
@@ -499,7 +551,7 @@ private struct PackPage: View {
                             if lane != .details {
                                 layout {
                                     if wide { connectionCard(item).frame(maxWidth:.infinity) }
-                                    ChargeCard(sample:sample,coldLimit:item.brand == .redodo ? coldLimit : nil,live:live,surgeStart:radio.surge.start,limit:item.brand == .redodo ? 100 : Double(ampLimit)).frame(maxWidth:.infinity)
+                                    ChargeCard(heat:packHeat.range,sample:sample,coldLimit:item.brand == .redodo ? packHeat.range.high : nil,live:live,surgeStart:radio.surge.start,limit:item.brand == .redodo ? 100 : Double(ampLimit)).frame(maxWidth:.infinity)
                                         .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
                                 }
                             }
@@ -907,6 +959,84 @@ private extension DialTemperature {
     }
 }
 
+private struct FrostAmount: EnvironmentKey { static let defaultValue = 0.0 }
+extension EnvironmentValues {
+    var frostAmount:Double {
+        get { self[FrostAmount.self] }
+        set { self[FrostAmount.self] = newValue }
+    }
+}
+
+// The texture stays fixed while a single edge advances over the casing.
+private struct IceFront: Shape {
+    var depth: Double
+    let across: Bool
+    var animatableData: Double {
+        get { depth }
+        set { depth = newValue }
+    }
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x:0,y:rect.height))
+        for i in 0...96 {
+            let t = Double(i)/96
+            let d = DialTemperature.iceEdge(depth, position:t)
+            path.addLine(to: CGPoint(x:rect.width*(across ? d : t),
+                                     y:rect.height*(1 - (across ? t : d))))
+        }
+        path.addLine(to: across ? .zero : CGPoint(x:rect.width,y:rect.height))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct FrostLayer:View {
+    enum Direction { case up, across, ring }
+    let direction:Direction
+    let amount:Double
+    let thaw:Bool
+    @State private var visible = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body:some View {
+        let coverage = visible || reduced ? amount : 0
+        let ice = Color(red:0.56,green:0.87,blue:1)
+        ZStack {
+            LinearGradient(colors:[ice.opacity(0.65),.white.opacity(0.36),ice.opacity(0.48)],startPoint:.bottomLeading,endPoint:.topTrailing)
+            Canvas { ctx, size in
+                let density = min(170,max(12,Int(size.width * size.height / 60)))
+                for i in 0..<density {
+                    let x = CGFloat((i * 73) % 173)/173 * size.width
+                    let y = CGFloat((i * i * 31 + 11) % 179)/179 * size.height
+                    let r = CGFloat(1 + i % 5)
+                    var crystal = Path()
+                    for j in 0..<3 {
+                        let a = Double(j)*Double.pi/3 + Double(i)
+                        crystal.move(to:CGPoint(x:x-r*cos(a),y:y-r*sin(a)))
+                        crystal.addLine(to:CGPoint(x:x+r*cos(a),y:y+r*sin(a)))
+                    }
+                    ctx.stroke(crystal,with:.color(.white.opacity(0.78)),lineWidth:0.8)
+                }
+            }
+        }
+        .mask {
+            switch direction {
+            case .ring:
+                Circle().trim(from:0,to:0.82*coverage)
+                    .stroke(style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(122.4)).padding(5)
+            case .up,.across:
+                IceFront(depth:coverage,across:direction == .across)
+            }
+        }
+        .opacity(coverage > 0 ? 1 : 0)
+        .animation(reduced ? nil : .linear(duration:1.4),value:coverage)
+        // Warmth softens the ice without sending the freezing edge backwards.
+        .opacity(thaw ? 0.54 : 1)
+        .animation(reduced ? nil : .easeInOut(duration:2.4),value:thaw)
+        .onAppear { visible = true }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct DialPanel<Content: View>: View {
     let date: Date?
     let temperature: Double?
@@ -925,7 +1055,7 @@ struct DialPanel<Content: View>: View {
                     let diameter = geometry.size.height / heightScale
                     let side = max(0,(geometry.size.width - diameter)/2 - 8)
                     ZStack(alignment:.bottom) {
-                        content(diameter).scaleEffect(gauge.scale)
+                        content(diameter).environment(\.frostAmount,DialTemperature.frost(temperature,limit:coldLimit)).scaleEffect(gauge.scale)
                         HStack(alignment:.bottom,spacing:0) {
                             if let date {
                                 VStack(alignment:.leading,spacing:2) {
@@ -951,6 +1081,9 @@ struct DialPanel<Content: View>: View {
 }
 
 struct ChargeDial: View {
+    @Environment(\.frostAmount) private var frost
+    var heating = false
+    private var icy:Bool { frost > 0 && flow != .offline && surgeStart == nil }
     let diameter: CGFloat
     let percent:Int?
     let status:String
@@ -969,11 +1102,14 @@ struct ChargeDial: View {
             VStack(spacing:0) {
                 let width = diameter*1.72
                 let columns = min(4,cells.count)
+                let scale = min(width/CGFloat(columns)/46, (diameter*(duration == nil ? 0.73 : 0.60)-16)/62)
                 let row = HStack(spacing:0) {
                     ForEach(cells.indices,id:\.self) { i in
                         let volts = String(format:"%.3f V",Double(cells[i])/1000)
                         VStack(spacing:3) {
-                            CellBattery(bubbles:flow == .charging,percent:percent ?? 0,index:i,offline:flow == .offline)
+                            CellBattery(heating:heating,bubbles:flow == .charging,percent:percent ?? 0,index:i,offline:flow == .offline)
+                                .scaleEffect(scale)
+                                .frame(width:38*scale,height:62*scale)
                                 .saturation(flow == .offline ? 0 : 1)
                             Text("C\(i+1)").font(.system(size:11,weight:.bold)).foregroundStyle(.secondary)
                         }.frame(width:width/CGFloat(columns))
@@ -982,7 +1118,7 @@ struct ChargeDial: View {
                     }
                 }
                 if cells.count > columns {
-                    ScrollView(.horizontal) { row }.frame(height:82)
+                    ScrollView(.horizontal) { row }.frame(height:62*scale+18)
                 } else { row }
                 Group {
                     if let surgeStart, flow == .discharging {
@@ -1005,7 +1141,6 @@ struct ChargeDial: View {
                 }
                 .lineLimit(1).minimumScaleFactor(0.5)
                 .frame(width:diameter).frame(maxHeight:.infinity,alignment:.center)
-                .padding(.bottom,diameter > 130 ? -16 : 0)
             }.frame(width:diameter*1.72,height:diameter)
         } else if gauge.layout == .horizontal {
             VStack(spacing:diameter*0.05) {
@@ -1042,6 +1177,17 @@ struct ChargeDial: View {
                     }
                 }
             }.padding(diameter*0.046)
+            if icy {
+                FrostLayer(direction:.across,amount:frost,thaw:flow == .charging || heating)
+                    .mask {
+                        HStack(spacing:diameter*0.03) {
+                            ForEach(0..<count,id:\.self) { _ in
+                                RoundedRectangle(cornerRadius:diameter*0.042)
+                            }
+                        }
+                    }
+                    .padding(diameter*0.046)
+            }
             shape.strokeBorder(color,lineWidth:3).shadow(color:color.opacity(0.55),radius:5)
                     .overlay(alignment:.trailing) { Capsule().fill(color).frame(width:diameter*0.05,height:diameter*0.21).offset(x:diameter*0.055) }
             if !reduceMotion && phase == .active && flow.moving && load > 0 && level > 0 {
@@ -1071,6 +1217,9 @@ struct ChargeDial: View {
             } else {
                 ring.stroke(tint,style:style).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
             }
+            if icy {
+                FrostLayer(direction:.ring,amount:frost,thaw:flow == .charging || heating).padding(-5)
+            }
             if !reduceMotion && phase == .active && flow.moving && load > 0 && level > 0 {
                 FlowMarkers(level:level,charging:flow == .charging,rate:surgeStart == nil ? DialFlow.rate(load) : 1.7,color:tint)
                     .padding(-16)
@@ -1090,6 +1239,7 @@ struct ChargeDial: View {
 }
 
 private struct ChargeCard: View {
+    let heat:HeatRange
     let sample: Dashboard
     let coldLimit: Int?
     let live: Bool
@@ -1102,7 +1252,8 @@ private struct ChargeCard: View {
                 let age = tick.date.timeIntervalSince(sample.date)
                 let flow = DialFlow(state:sample.state,live:live,age:age)
                 let surge = flow == .discharging && sample.redodo != nil ? surgeStart : nil
-                ChargeDial(diameter:diameter,percent:sample.percent,status:surge != nil ? "SURGE" : time?.label ?? sample.state,
+                let heating = flow != .offline && sample.redodo?.indicators(heat:heat,live:live).last?.attention == true
+                ChargeDial(heating:heating,diameter:diameter,percent:sample.percent,status:surge != nil ? "SURGE" : time?.label ?? sample.state,
                            duration:surge != nil ? String(format:"%.0f A",abs(sample.amps)) : time?.duration,
                            load:abs(sample.amps)/max(1,limit), flow:flow,surgeStart:surge,cells:sample.cells)
             }
@@ -1249,11 +1400,11 @@ private struct RedodoSwitches: View {
                             }
                         } else if quick {
                             HStack(spacing:5) {
-                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date,wake:true)
+                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date)
                                 control(true,state:fresh ? r?.reserveEnabled : nil,now:tick.date)
                             }
                             HStack(spacing:5) {
-                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date)
+                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date,wake:true)
                                 VStack {
                                     EmergencyControl(quick:true,radio:radio,id:id,connected:connected && (pending?.expires ?? .distantPast) <= tick.date)
                                 }.frame(maxWidth:.infinity)
@@ -1444,6 +1595,8 @@ private func drawLiquid(_ context:inout GraphicsContext, _ size:CGSize, _ fill:C
 }
 
 private struct CellBattery: View {
+    @Environment(\.frostAmount) private var frost
+    var heating = false
     let bubbles: Bool
     let percent: Int
     let index: Int
@@ -1469,6 +1622,10 @@ private struct CellBattery: View {
             ZStack {
                 Color(white:0.035)
                 liquid.clipShape(RoundedRectangle(cornerRadius:5)).padding(2)
+                if frost > 0 && !offline {
+                    FrostLayer(direction:.up,amount:frost,thaw:bubbles || heating)
+                        .clipShape(RoundedRectangle(cornerRadius:5)).padding(2)
+                }
                 Capsule().fill(.white.opacity(0.35)).frame(width:2,height:11).offset(x:-14,y:13)
                 Capsule().fill(.white.opacity(0.65)).frame(width:1,height:7).offset(x:15,y:-19)
                 Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
@@ -2805,6 +2962,16 @@ struct EpochReading: Codable {
 
 // Display bands only. A custom heater threshold cannot mask the warm or hot bands.
 enum DialTemperature {
+    static func iceEdge(_ depth:Double, position:Double) -> Double {
+        let d = min(1,max(0,depth))
+        let grain = 0.08*sin(position*37) + 0.06*sin(position*109) + 0.04*sin(position*211)
+        return d + grain*d*(1-d)
+    }
+    static func frost(_ temperature:Double?, limit:Int?) -> Double {
+        guard let t = temperature, t.isFinite, DialTemperature(celsius:t,coldLimit:limit) == .cold else { return 0 }
+        let threshold = limit.map(Double.init) ?? (40.0-32)/1.8
+        return min(1,0.15 + (threshold - t) * 0.085)
+    }
     case cold, normal, warm, hot
     init(celsius:Double, coldLimit:Int? = nil) {
         let fahrenheit = celsius * 1.8 + 32

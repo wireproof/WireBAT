@@ -40,7 +40,7 @@ struct BatterySettings: View {
                 } header: { Text("Live readings") } footer: {
                     Text("Connect to refresh or record. iOS may pause background readings while locked.")
                 }.disabled(device == nil || !radio.available || radio.capturing)
-                ThemeSettings(id:item.id,hasCells:item.brand != .anker).id(item.id)
+                ThemeSettings(id:item.id,brand:item.brand).id(item.id)
                 Section("Display") {
                     Picker("Temperature",selection:$celsius) {
                         Text("Fahrenheit °F").tag(false)
@@ -264,9 +264,46 @@ private struct ThemeSettings: View {
     @AppStorage private var iconSize: Double
     @AppStorage private var bars: Bool
     @AppStorage private var swipeHistory: Bool
-    let hasCells:Bool
-    init(id:UUID,hasCells:Bool) {
-        self.hasCells = hasCells
+    @AppStorage("useCelsius") private var celsius = false
+    @AppStorage private var coldLimit:Int
+    @State private var previewC = 20.0
+    @State private var previewFlow: DialFlow = .charging
+    let brand:Brand
+    private var hasCells:Bool { brand != .anker }
+    private var limit:Int? { brand == .redodo ? coldLimit : nil }
+    private var frost:Double { DialTemperature.frost(previewC,limit:limit) }
+    private var degrees:String {
+        String(format:celsius ? "%.0f°C" : "%.0f°F",celsius ? previewC : previewC*1.8+32)
+    }
+    private var temperatureSlider:some View {
+        let minimum = min(-20.0,Double(limit ?? 5)-10)
+        let value = Binding<Double>(
+            get:{ celsius ? previewC : previewC*1.8+32 },
+            set:{ previewC = celsius ? $0 : ($0-32)/1.8 })
+        let range = celsius ? minimum...40.0 : floor(minimum*1.8+32)...104.0
+        return VStack(spacing:6) {
+            HStack {
+                Text("Preview Temperature")
+                Spacer()
+                Text(degrees).monospacedDigit()
+                    .foregroundStyle(frost > 0 ? Color.cyan : Color.primary)
+            }
+            Slider(value:value,in:range,step:1)
+                .accessibilityLabel("Preview Temperature")
+                .accessibilityValue(degrees)
+            Picker("Preview Mode",selection:$previewFlow) {
+                Text("Standby").tag(DialFlow.idle)
+                Text("Charging").tag(DialFlow.charging)
+                Text("Discharging").tag(DialFlow.discharging)
+            }.pickerStyle(.segmented)
+            Text("Preview only. Select Charging in the cold to see defrost.")
+                .fixedSize(horizontal:false,vertical:true)
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+    init(id:UUID,brand:Brand) {
+        self.brand = brand
+        _coldLimit = AppStorage(wrappedValue:HeatRange.high,"heatHigh." + id.uuidString)
         _gauge = AppStorage(wrappedValue:.circle,"gauge." + id.uuidString)
         _iconSize = AppStorage(wrappedValue:100.0,"iconSize." + id.uuidString)
         _swipeHistory = AppStorage(wrappedValue:false,"swipeHistory." + id.uuidString)
@@ -276,11 +313,13 @@ private struct ThemeSettings: View {
     var body: some View {
         Section("Battery Display") {
             VStack(spacing:12) {
-                ChargeDial(diameter:116,percent:72,status:"PREVIEW",load:0.45,flow:.charging,cells:[3335,3336,3335,3334])
+                ChargeDial(diameter:116,percent:72,status:frost > 0 ? (previewFlow == .charging ? "DEFROST" : "FROST") : "PREVIEW",load:previewFlow == .idle ? 0 : 0.45,flow:previewFlow,cells:[3335,3336,3335,3334])
+                    .environment(\.frostAmount,frost)
                     .environment(\.chargeTheme,theme)
                     .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars))
                     .scaleEffect(iconSize / 100)
                     .padding(.vertical,8)
+                temperatureSlider
                 HStack {
                     Text("Battery Icon Size")
                     Spacer()

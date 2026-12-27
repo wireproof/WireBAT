@@ -2,6 +2,54 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
+## Test build 0.19.45 (80)
+
+Spread frost from left to right for both Solid and Bars in the horizontal display.
+
+
+## Test build 0.19.44 (79)
+
+Place Discharge above Wake in the Redodo dashboard and widget.
+
+## Test build 0.19.43 (78)
+
+Use the same connection card dimensions for every battery brand and connection state.
+
+## Test build 0.19.42 (77)
+
+Give the Anker connection card and output buttons more room with a compact wattage column.
+
+## Test build 0.19.41 (76)
+
+Center Anker watt readings beside the AC and DC controls.
+
+## Test build 0.19.40 (75)
+
+Preview standby, charging and discharging in Battery Display.
+
+## Test build 0.19.39 (74)
+
+Spread frost over the entire gauge. Defrost softens the texture. Size the four cells with the dial.
+
+## Test build 0.19.38 (73)
+
+Keep ice on the charge fill and thaw toward the bottom or zero mark without cycling back to full frost.
+
+## Test build 0.19.37 (72)
+
+Preview frost and defrost with local temperature and charging controls in Battery Display.
+
+
+## Test build 0.19.36 (71)
+
+Configurable widget layouts, battery links, cover spacing, swipe handling and temperature-based frost and thaw.
+
+
+## Test build 0.19.35 (70)
+
+Use a consistent live elapsed timer for widget reading age.
+
+
 ## Test build 0.19.34 (69)
 
 Center the last reading age under the four statistics in Charge Dial and Battery Tiles.
