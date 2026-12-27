@@ -115,6 +115,21 @@ struct BatterySettings: View {
                         Text("Use the capacity on this pack’s label to estimate remaining Ah. Clear to disable.")
                     }
                 }
+                if item.brand != .anker {
+                    if let sample = radio.dashboard(item,ratedAh:Double(rating) ?? 0) {
+                        Section("Controller flags") {
+                            if let flags = sample.protection {
+                                LabeledContent("Protection",value:String(format:"0x%08X",flags))
+                            } else { Text("Elite live block · Protection flags unavailable").font(.caption) }
+                            if let r = sample.redodo { LabeledContent("Fault",value:String(format:"0x%08X",r.fault)) }
+                            if let mask = sample.redodo?.balance ?? sample.epoch?.balanceMask {
+                                LabeledContent("Balance",value:String(format:"0x%08X",mask))
+                            }
+                        }
+                    } else {
+                        Section("Controller flags") { Text("No reading yet").foregroundStyle(.secondary) }
+                    }
+                }
                 Section("Bluetooth connection") {
                     LabeledContent("Controller",value:item.brand.title)
                     LabeledContent("Status",value:device == nil ? "Disconnected" : radio.status)

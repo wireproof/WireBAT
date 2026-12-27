@@ -1,5 +1,9 @@
 import Foundation
 
+func packFillFraction(_ percent:Int) -> Double {
+    Double(max(0,min(100,percent))) / 100
+}
+
 struct BatteryPoint: Codable, Identifiable {
     let date: Date
     let percent: Int

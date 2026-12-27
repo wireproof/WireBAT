@@ -33,22 +33,32 @@ private struct HistorySummary:View {
     let unit:String
     var body:some View {
         let stats = BatteryPoint.stats(rows)
-        Grid(horizontalSpacing:7,verticalSpacing:5) {
-            GridRow {
-                Text("")
-                ForEach(["Min","Max","Avg"],id:\.self) { Text($0).foregroundStyle(.secondary) }
-            }
+        VStack(spacing:8) {
             ForEach(keys.indices,id:\.self) { i in
                 if let values = stats[keys[i]] {
-                    GridRow {
-                        Text(labels[i]+" "+unit).foregroundStyle(i == 0 ? Color.cyan : startOrange)
-                        Text(format(values.low))
-                        Text(format(values.high))
-                        Text(format(values.average))
+                    let numbers = [values.low,values.high,values.average]
+                    let titles = ["Min","Max","Avg"]
+                    VStack(spacing:5) {
+                        if !labels[i].isEmpty {
+                            Text(labels[i]).font(.subheadline.bold())
+                                .foregroundStyle(i == 0 ? Color.cyan : startOrange)
+                        }
+                        HStack(alignment:.firstTextBaseline,spacing:4) {
+                            ForEach(titles.indices,id:\.self) { column in
+                                VStack(spacing:4) {
+                                    Text(titles[column]).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(format(numbers[column]) + (unit == "%" ? "" : " ") + unit)
+                                        .font(.headline.monospacedDigit())
+                                }
+                                .lineLimit(1).minimumScaleFactor(0.65)
+                                .frame(maxWidth:.infinity)
+                                .accessibilityElement(children:.combine)
+                            }
+                        }
                     }
                 }
             }
-        }.font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
+        }.frame(maxWidth:.infinity)
     }
     func format(_ v:Double) -> String {
         String(format:unit == "V" ? "%.3f" : unit == "A" ? "%.2f" : "%.1f",unit == "°F" ? v*1.8+32 : v)
@@ -167,7 +177,7 @@ struct Trends: View {
                 }
                 let totals = BatteryPoint.charging(rows)
                 Divider()
-                Text("Charging · observed intervals").font(.caption.bold()).foregroundStyle(.secondary)
+                Text("Charging").font(.caption.bold()).foregroundStyle(.secondary)
                 HStack {
                     Text(String(format:"%.2f Ah",totals.ah))
                     Spacer()

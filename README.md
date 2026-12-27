@@ -2,7 +2,11 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.9 (44)
+## Test build 0.19.10 (45)
+
+Battery icons fill from the bottom with pack charge. History shows larger Min, Max and Avg values across the card. Controller flags are in battery settings.
+
+## Earlier test notes (44)
 
 Redodo, Epoch and Anker share a battery icon beside the charge dial. Cell cards show measured voltage alongside the overall pack percentage.
 

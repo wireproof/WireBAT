@@ -86,6 +86,22 @@ private struct SettingsHost: View {
     }
 }
 
+extension Radio {
+    func dashboard(_ item:BatteryRecord, ratedAh:Double) -> Dashboard? {
+        let current = active?.identifier == item.id
+        if item.brand == .anker { return nil }
+        if item.brand == .redodo {
+            return ((current ? sample : nil) ?? snapshots[item.id]).map(Dashboard.init)
+        }
+        if item.brand == .elite {
+            return ((current ? elite : nil) ?? eliteSnapshot).map { Dashboard($0,ratedAh:ratedAh) }
+        }
+        let live = current ? epoch : nil
+        guard let r = live ?? epochCache[item.id] else { return nil }
+        return Dashboard(r,cells:live == nil ? (cellCache[item.id] ?? []) : epochCells)
+    }
+}
+
 private struct PackPage: View {
     @ObservedObject var radio: Radio
     let record: BatteryRecord?
@@ -101,15 +117,7 @@ private struct PackPage: View {
         _ampLimit = AppStorage(wrappedValue:100,"ampLimit." + (record?.id.uuidString ?? "picker"))
     }
     private func dashboard(_ item:BatteryRecord) -> Dashboard? {
-        if item.brand == .redodo {
-            return ((current ? radio.sample : nil) ?? radio.snapshots[item.id]).map(Dashboard.init)
-        }
-        if item.brand == .elite {
-            return ((current ? radio.elite : nil) ?? radio.eliteSnapshot).map { Dashboard($0,ratedAh:ratedAh) }
-        }
-        let live = current ? radio.epoch : nil
-        guard let r = live ?? radio.epochCache[item.id] else { return nil }
-        return Dashboard(r,cells:live == nil ? (radio.cellCache[item.id] ?? []) : radio.epochCells)
+        radio.dashboard(item,ratedAh:ratedAh)
     }
     private var connecting: Bool { current && radio.active?.state != .connected }
     private func connectionAction(_ title:String, _ item:BatteryRecord) -> some View {
@@ -174,10 +182,6 @@ private struct PackPage: View {
                         let live = current && (item.brand == .redodo ? radio.sample != nil : radio.epoch != nil || radio.elite != nil)
                         let display = dashboard(item)
                         if let sample = display {
-                            if item.brand == .redodo && !live {
-                                Label("Saved reading · Live updates paused",systemImage:"clock.arrow.circlepath")
-                                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity)
-                            }
                             if live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
@@ -377,7 +381,7 @@ struct ChargeDial: View {
     let status:String
     var duration:String? = nil
     var body:some View {
-        let level = Double(max(0,min(100,percent ?? 0))) / 100
+        let level = packFillFraction(percent ?? 0)
         ZStack {
             Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4))
             Circle().trim(from:0,to:0.82 * level).stroke(lime,style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
@@ -394,9 +398,11 @@ struct ChargeDial: View {
         .overlay(alignment:.topLeading) {
             if let percent {
                 GeometryReader { bounds in
-                    let space = (bounds.size.width - 118) / 2
-                    CellBattery(percent:percent,showPackLabel:false)
-                        .scaleEffect(min(1,max(0,(space - 7) / 38)),anchor:.topLeading)
+                    let space = max(0,(bounds.size.width - 118) / 2)
+                    let scale = min(bounds.size.height / 68, max(0, (space - 10) / 38))
+                    CellBattery(percent:percent,showPercentage:false)
+                        .scaleEffect(scale)
+                        .position(x:space / 2,y:bounds.size.height / 2)
                 }.allowsHitTesting(false)
             }
         }
@@ -687,7 +693,7 @@ private struct IndicatorRow: View {
 
 private struct CellBattery: View {
     let percent: Int
-    var showPackLabel = true
+    var showPercentage = true
     private let casing = RoundedRectangle(cornerRadius: 7, style: .continuous)
 
     var body: some View {
@@ -698,18 +704,22 @@ private struct CellBattery: View {
                 .frame(width: 14, height: 5)
             ZStack {
                 Color.black.opacity(0.65)
-                LinearGradient(colors: [accent.opacity(0.72), accent.opacity(0.28), accent.opacity(0.52)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 58 * CGFloat(min(100, max(0, percent))) / 100)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                GeometryReader { box in
+                    let height = box.size.height * CGFloat(packFillFraction(percent))
+                    LinearGradient(colors: [accent, accent.opacity(0.46), accent.opacity(0.72)],
+                                   startPoint: .top, endPoint: .bottom)
+                        .frame(height:height)
+                        .overlay(alignment:.top) {
+                            if height > 0 { Rectangle().fill(accent).frame(height:min(1.5,height)) }
+                        }
+                        .frame(maxHeight:.infinity,alignment:.bottom)
+                }.padding(1.5)
                 LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.26), .clear, .white.opacity(0.10)],
                                startPoint: .leading, endPoint: .trailing)
-                if showPackLabel {
-                    VStack(spacing: 1) {
-                        Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
-                            .lineLimit(1).minimumScaleFactor(0.7)
-                        Text("PACK").font(.system(size: 8, weight: .semibold)).tracking(0.6)
-                    }.foregroundStyle(.white).shadow(color: .black, radius: 2).padding(.horizontal, 2)
+                if showPercentage {
+                    Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,2)
+                        .foregroundStyle(.white).shadow(color:.black,radius:2)
                 }
             }
             .frame(width: 38, height: 58)
@@ -776,15 +786,6 @@ private struct CellPanel: View {
                 }
             }
             if let estimate = sample.estimate { Text(estimate).font(.caption).foregroundStyle(.secondary) }
-            DisclosureGroup("Controller flags") {
-                if let flags = sample.protection {
-                    LabeledContent("Protection",value:String(format:"0x%08X",flags))
-                } else { Text("Elite live block · Protection flags unavailable").font(.caption) }
-                if let r = sample.redodo { LabeledContent("Fault",value:String(format:"0x%08X",r.fault)) }
-                if let mask = sample.redodo?.balance ?? sample.epoch?.balanceMask {
-                    LabeledContent("Balance",value:String(format:"0x%08X",mask))
-                }
-            }
         }.card()
     }
 }

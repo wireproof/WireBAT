@@ -1,3 +1,7 @@
+for percent in -1...101 {
+    assert(packFillFraction(percent) == Double(min(100,max(0,percent))) / 100)
+}
+print("Battery fill across the complete charge range PASS")
 var frame = Data(repeating: 0, count: 104)
 func put(_ i:Int,_ v:Int,_ size:Int = 2) {
     for j in 0..<size { frame[i+j] = UInt8(truncatingIfNeeded: v >> (8*j)) }
