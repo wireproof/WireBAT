@@ -9,6 +9,9 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
     @State private var settingsPack: BatteryRecord?
     @StateObject private var radio = Fleet()
     @Environment(\.scenePhase) private var phase
+    private var selectedPack: BatteryRecord? {
+        radio.records.first { $0.id.uuidString == radio.page }
+    }
     var body: some Scene {
         WindowGroup {
             NavigationStack {
@@ -20,9 +23,9 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                         Text("Battery Console").font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if let index = radio.records.firstIndex(where: { $0.id.uuidString == radio.page }) {
-                        Text("\(index+1) / \(radio.records.count)").font(.caption.monospacedDigit())
-                    }
+                    let index = radio.records.firstIndex { $0.id.uuidString == radio.page }
+                    Text("\((index ?? 0)+1) / \(radio.records.count)").font(.caption.monospacedDigit())
+                        .lineLimit(1).opacity(index == nil ? 0 : 1).accessibilityHidden(index == nil)
                     Button { radio.page = "add" } label: { Image(systemName:"plus.circle.fill").font(.title2) }
                         .accessibilityLabel("Add Battery")
                 }.padding(.horizontal).padding(.top,8)
@@ -39,18 +42,20 @@ private let background = Color(red: 0.025, green: 0.035, blue: 0.031)
                 }
             }.background(background)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.visible,for:.navigationBar)
             .toolbarBackground(.hidden,for:.navigationBar)
             .toolbar {
-                if let pack = radio.records.first(where:{ $0.id.uuidString == radio.page }) {
-                    ToolbarItem(placement:.navigationBarTrailing) {
-                        Button { settingsPack = pack } label: {
-                            Image(systemName:"gearshape.fill")
-                        }.accessibilityLabel("Battery settings")
-                    }
+                ToolbarItem(placement:.navigationBarTrailing) {
+                    Button { settingsPack = selectedPack } label: {
+                        Image(systemName:"gearshape.fill")
+                    }.accessibilityLabel("Battery settings")
+                     .disabled(selectedPack == nil)
+                     .opacity(selectedPack == nil ? 0 : 1)
+                     .accessibilityHidden(selectedPack == nil)
                 }
             }
             }.preferredColorScheme(.dark).tint(accent)
-             .sheet(item:$settingsPack) { pack in
+             .sheet(item:$settingsPack,onDismiss:{ radio.publishWidgets(force:true) }) { pack in
                  if let session = radio.sessions[pack.id] { SettingsHost(radio:session,pack:pack).tint(accent) }
              }
 
@@ -76,11 +81,13 @@ private struct PackPage: View {
     @ObservedObject var radio: Radio
     let record: BatteryRecord?
     @AppStorage("useCelsius") private var useCelsius = false
+    @AppStorage private var threshold:Int
     @AppStorage private var ratedAh: Double
     @AppStorage private var ampLimit: Int
     init(radio:Radio,record:BatteryRecord?) {
         self.radio = radio
         self.record = record
+        _threshold = AppStorage(wrappedValue:25,"warning." + (record?.id.uuidString ?? "picker"))
         _ratedAh = AppStorage(wrappedValue:0.0,"ratedAh." + (record?.id.uuidString ?? "picker"))
         _ampLimit = AppStorage(wrappedValue:100,"ampLimit." + (record?.id.uuidString ?? "picker"))
     }
@@ -98,7 +105,9 @@ private struct PackPage: View {
     private var connecting: Bool { current && radio.active?.state != .connected }
     private func connectionAction(_ title:String, _ item:BatteryRecord) -> some View {
         Button {
-            if current { radio.disconnect() } else { radio.reconnect(item) }
+            if item.brand == .redodo && !connecting {
+                radio.setRedodoLink(!current,for:item)
+            } else if current { radio.disconnect() } else { radio.reconnect(item) }
         } label: {
             Text(title)
                 .font(.subheadline.weight(.semibold)).lineLimit(1)
@@ -107,16 +116,14 @@ private struct PackPage: View {
                 .frame(minHeight:44).contentShape(Rectangle())
         }.buttonStyle(.plain).foregroundStyle(accent).disabled(!current && !radio.ready)
     }
-    var current: Bool { record != nil && radio.active?.identifier == record?.id }
-    var body: some View {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let item = record {
+    private func connectionCard(_ item:BatteryRecord) -> some View {
                             VStack(alignment:.leading, spacing:8) {
                                 HStack {
                                     Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
                                     Spacer()
-                                    if !connecting { connectionAction(current ? "Disconnect" : "Connect", item) }
+                                    if !connecting {
+                                        connectionAction(current ? "Disconnect" : "Connect", item)
+                                    }
                                 }
                                 Text(item.name).font(.title3.bold())
                                 HStack(spacing:12) {
@@ -126,10 +133,21 @@ private struct PackPage: View {
                                         .background(accent.opacity(current ? 0.14 : 0.06), in:RoundedRectangle(cornerRadius:11))
                                     Text(radio.status)
                                         .font(.system(size:15,weight:.semibold))
+                                        .lineLimit(2,reservesSpace:true).minimumScaleFactor(0.8)
                                         .frame(maxWidth:.infinity,alignment:.leading)
                                     if connecting { connectionAction("Cancel", item).fixedSize() }
                                 }
                             }.card()
+    }
+    var current: Bool { record != nil && radio.active?.identifier == record?.id }
+    var body: some View {
+        GeometryReader { proxy in
+            let wide = proxy.size.width >= 535 && proxy.size.width > proxy.size.height
+            let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let item = record {
+                            if item.brand == .anker || dashboard(item) == nil { connectionCard(item) }
                         } else {
                             VStack(alignment:.leading,spacing:12) {
                                 Text("Your batteries").font(.title2.bold())
@@ -139,9 +157,24 @@ private struct PackPage: View {
                             }.card()
                         }
                         if let item = record {
+                        let percent = item.brand == .anker ? radio.station?.percent : dashboard(item)?.percent
+                        if current, radio.active?.state == .connected, let percent,
+                           percent <= threshold, let last = radio.logs[item.id]?.last,
+                           (0...10).contains(Date().timeIntervalSince(last.date)) {
+                            Label("Low battery · \(percent)%",systemImage:"exclamationmark.triangle.fill")
+                                .font(.subheadline.bold()).foregroundStyle(startOrange)
+                        }
+                        if item.brand == .anker {
+                            StationPanel(radio:radio,id:item.id,celsius:useCelsius)
+
+                        } else {
                         let live = current && (item.brand == .redodo ? radio.sample != nil : radio.epoch != nil || radio.elite != nil)
                         let display = dashboard(item)
                         if let sample = display {
+                            if item.brand == .redodo && !live {
+                                Label("Saved reading · Live updates paused",systemImage:"clock.arrow.circlepath")
+                                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth:.infinity)
+                            }
                             if live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
@@ -160,10 +193,13 @@ private struct PackPage: View {
                                     }
                                 }
                             }
-                            ChargeCard(sample:sample,cached:!live)
+                            layout {
+                                connectionCard(item).frame(maxWidth:.infinity)
+                                ChargeCard(sample:sample,live:live).frame(maxWidth:.infinity)
+                            }
                             IndicatorRow(sample:sample,cached:!live)
                             if item.brand == .redodo { RedodoSwitches(radio:radio,id:item.id,connected:current) }
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                            LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:wide ? 4 : 2), spacing: 12) {
                                 metric("Pack voltage", String(format: "%.2f V", sample.volts), "bolt")
                                 if let r = sample.redodo {
                                     metric("Output", String(format: "%.2f V",r.output), "bolt.horizontal")
@@ -198,26 +234,22 @@ private struct PackPage: View {
                                     metric("Est. energy",String(format:"%.0f Wh",sample.estimatedRemaining * sample.volts),"bolt.batteryblock")
                                 }
                             }
-                            Trends(seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id)).card()
+                            Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id)).card()
                             CellPanel(sample: sample)
-                            if let entries = radio.logs[item.id], !entries.isEmpty {
-                                DisclosureGroup("Recent readings") {
-                                    ForEach(Array(entries.suffix(30).reversed())) { point in
-                                        LabeledContent(point.date.formatted(date:.omitted,time:.standard),value:String(format:"%d%%   %.2f V   %.2f A",point.percent,point.volts,point.amps)).font(.caption.monospacedDigit())
-                                    }
-                                }.card()
-                            }
                         } else if current {
-                            VStack(alignment: .leading, spacing: 6) {
+                            VStack(alignment: .center, spacing: 6) {
                                 Text("Battery status").font(.headline)
-                                Text(radio.brand == .redodo ? "Waiting for a Redodo status reading" : radio.level.map { "\($0)% from standard battery service" } ?? "No reading yet")
+                                Text(radio.brand == .redodo ? "—" : radio.level.map { "\($0)% from standard battery service" } ?? "No reading yet")
                                     .foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading).card()
+                            }.frame(maxWidth: .infinity, alignment: .center).card()
                         }
                         if display == nil && item.brand == .redodo {
                             RedodoSwitches(radio:radio,id:item.id,connected:current)
                         }
-                        PowerPanel(radio:radio,id:item.id,brand:item.brand,percent:live ? display?.percent : nil,connected:current) { radio.disconnect() }
+                        if item.brand == .epoch || item.brand == .elite {
+                            PowerPanel(brand:item.brand,connected:current) { radio.disconnect() }
+                        }
+                        }
                         }
                         if current && radio.available && !radio.capturing {
                             Toggle("Record every 5 seconds", isOn: $radio.auto).tint(accent)
@@ -245,26 +277,29 @@ private struct PackPage: View {
                         }
                     }.padding()
                 }.safeAreaInset(edge:.bottom) { Color.clear.frame(height:28) }
+        }
     }
     private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .center, spacing: 10) {
             Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.headline)
-        }.frame(maxWidth: .infinity, alignment: .leading).card()
+            Text(value).font(.headline.monospacedDigit())
+        }.frame(maxWidth: .infinity, alignment: .center).card()
     }
 }
-private extension View {
+extension View {
     func card() -> some View {
         self.padding(16).background(surface, in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
 enum Brand: String, Codable, CaseIterable {
+    case anker = "Anker"
     case redodo = "Redodo"
     case epoch = "Epoch"
     case elite = "Epoch Elite"
     var title:String {
         switch self {
+        case .anker: return "Anker SOLIX C300 · AC"
         case .redodo: return rawValue
         case .epoch: return "Epoch Essential / JBD"
         case .elite: return "Epoch Elite · Experimental"
@@ -296,6 +331,9 @@ private struct BatteryPicker: View {
     var body: some View {
         if let choice = radio.pendingBrand {
             Label(choice.title, systemImage: "antenna.radiowaves.left.and.right").font(.headline)
+            if choice == .anker {
+                Text("Select the three-outlet C300 AC (A1722). Disconnect Anker’s app first.").font(.caption).foregroundStyle(startOrange)
+            }
             if choice == .elite {
                 Text("Elite Series live data only. Choose this profile for Elite V2, excluding V1, Marine V1, Pro and GC2.").font(.caption).foregroundStyle(startOrange)
             }
@@ -339,48 +377,97 @@ private struct BatteryPicker: View {
     }
 }
 
+struct ChargeDial: View {
+    let percent:Int?
+    let status:String
+    var duration:String? = nil
+    var body:some View {
+        let level = Double(max(0,min(100,percent ?? 0))) / 100
+        ZStack {
+            Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4))
+            Circle().trim(from:0,to:0.82 * level).stroke(lime,style:StrokeStyle(lineWidth:8,lineCap:.round)).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
+            VStack(spacing:2) {
+                Text(percent.map { String($0)+"%" } ?? "—").font(.system(size:37,weight:.bold,design:.rounded)).foregroundStyle(lime)
+                if let duration {
+                    Text(duration).font(.system(size:13,weight:.semibold,design:.rounded)).monospacedDigit()
+                }
+                Text(status).font(.system(size:10,weight:.bold)).foregroundStyle(.secondary)
+            }.lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal,10)
+            Image(systemName:"bolt.fill").font(.caption.bold()).foregroundStyle(lime).offset(y:48)
+        }.frame(maxWidth:118,maxHeight:118).aspectRatio(1,contentMode:.fit)
+        .accessibilityElement(children:.combine)
+    }
+}
+
 private struct ChargeCard: View {
     let sample: Dashboard
-    @State private var showState = false
-    let cached: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(sample.percent)%")
-                        .font(.system(size: 56, weight: .bold, design: .rounded))
-                        .foregroundStyle(accent).lineLimit(1).minimumScaleFactor(0.55)
-                    Text(sample.state).font(.caption.bold()).tracking(1)
-                        .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                TimelineView(.periodic(from:.now,by:1)) { tick in
-                    let fresh = !cached && (0...10).contains(tick.date.timeIntervalSince(sample.date))
-                    Button { showState = true } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "bolt.shield.fill").font(.title2)
-                        Text(sample.redodo == nil ? "Output\nstatus" : "Emergency\nstatus").font(.subheadline.bold())
-                            .lineLimit(2).minimumScaleFactor(0.65)
-                        Text(sample.redodo == nil ? "Unavailable" : (fresh ? (sample.redodo?.outputState ?? "Unknown") : "Last reading")).font(.caption2)
-                    }.frame(width:106,height:106)
-                     .foregroundStyle(startOrange)
-                     .background(startOrange.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
-                    }.buttonStyle(.plain).disabled(sample.redodo == nil)
-                    .alert(fresh ? "Emergency override · Redodo only" : "Last recorded status",isPresented:$showState) {
-                        Button("Done",role:.cancel) {}
-                    } message: {
-                        Text((fresh && sample.redodo?.hasFreshCutoff(at:tick.date) == true
-                              ? "BMS cutoff detected. The cause is unknown."
-                              : "No fresh BMS cutoff confirmed.") + " Voltage alone cannot confirm protection. Emergency discharge is available only in Redodo.")
-                    }
-                }
+    let live: Bool
+    var body:some View {
+        VStack(spacing:12) {
+            TimelineView(.periodic(from:.now,by:1)) { tick in
+                let time = live ? sample.dialTime(at:tick.date) : nil
+                ChargeDial(percent:sample.percent,status:time?.label ?? sample.state,duration:time?.duration)
+                    .frame(maxWidth:.infinity)
             }
-            ProgressView(value: Double(sample.percent), total: 100).tint(accent)
-            Text((cached ? "Last reading" : "Updated") + " · " + sample.date.formatted(date: .numeric, time: .standard))
+            Text(sample.date.formatted(date: .numeric, time: .standard))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.65)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }.card()
+                .frame(maxWidth: .infinity, alignment: .center)
+        }.multilineTextAlignment(.center).card()
+    }
+}
+
+private struct EmergencyControl: View {
+    @ObservedObject var radio:Radio
+    let id:UUID
+    let connected:Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var intent:UUID?
+    var body:some View {
+                TimelineView(.periodic(from:.now,by:1)) { tick in
+                    let fresh = connected && radio.sample.map { (0...10).contains(tick.date.timeIntervalSince($0.date)) } == true
+                    let ready = fresh && phase == .active && radio.canRecover(id)
+                    let confirming = ready && intent != nil && radio.validIntent(intent)
+                    VStack(spacing:4) {
+                        if confirming {
+                            Text("Restore power?").font(.caption.bold())
+                            Text("Loads off?").font(.caption2)
+                            HStack(spacing:6) {
+                                Button { intent = nil } label: {
+                                    Image(systemName:"xmark").frame(width:44,height:44)
+                                }.accessibilityLabel("Cancel emergency discharge")
+                                Button {
+                                    if let intent, phase == .active, connected {
+                                        radio.confirmRecovery(id,intent)
+                                    }
+                                    intent = nil
+                                } label: {
+                                    Image(systemName:"checkmark").frame(width:44,height:44)
+                                        .background(startOrange.opacity(0.18),in:RoundedRectangle(cornerRadius:9))
+                                }.disabled(!radio.rechecked(id,intent))
+                                 .accessibilityLabel("Confirm emergency discharge")
+                            }
+                        } else {
+                            Button {
+                                if ready { intent = radio.armRecovery(id) }
+                            } label: {
+                                VStack(spacing:4) {
+                                    Image(systemName:"bolt.shield.fill").font(.title2)
+                                    Text("Emergency\nDischarge").font(.subheadline.bold())
+                                    if ready { Text("Review").font(.caption2) }
+                                }.frame(maxWidth:.infinity,minHeight:112).contentShape(Rectangle())
+                            }.disabled(!ready)
+                        }
+                    }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:112)
+                    .buttonStyle(.plain).foregroundStyle(ready ? startOrange : Color.gray)
+                    .background((ready ? startOrange : Color.gray).opacity(ready ? 0.22 : 0.12),in:RoundedRectangle(cornerRadius:14))
+                    .onChange(of:phase) { _,_ in intent = nil }
+                    .onDisappear { intent = nil }
+                }
+                .id(id)
+            if radio.validIntent(intent) {
+                Text("Power can return immediately. Confirm only after removing loads and resolving the cause of the cutoff.").font(.caption.bold()).foregroundStyle(startOrange)
+            }
     }
 }
 
@@ -391,20 +478,21 @@ private struct RedodoSwitches: View {
     @Environment(\.scenePhase) private var phase
     private struct Intent {
         let reserve: Bool
+        let wake: Bool
         let target: Bool
         let expires: Date
     }
     @State private var pending: Intent?
-    private func control(_ reserve: Bool, state: Bool?, now: Date) -> some View {
-        let title = reserve ? "Power reserve" : "Discharge"
-        let color = reserve ? Color.cyan : lime
-        let ready = connected && phase == .active && state != nil && radio.canSwitch(id)
+    private func control(_ reserve: Bool, state: Bool?, now: Date, wake:Bool = false) -> some View {
+        let title = wake ? "Wake" : reserve ? "Power reserve" : "Discharge"
+        let color = wake ? Color.mint : reserve ? Color.cyan : lime
+        let ready = connected && phase == .active && state != nil && (!wake || state == false) && radio.canSwitch(id,reserve:reserve,target:state == false)
         let shape = RoundedRectangle(cornerRadius:15)
         return Group {
-            if let action = pending, action.reserve == reserve, action.expires > now, state == !action.target {
+            if let action = pending, action.reserve == reserve, action.wake == wake, action.expires > now, state == !action.target {
                 VStack(spacing:7) {
                     Text(title).font(.caption).foregroundStyle(.secondary)
-                    Text(action.target ? "Turn on?" : "Turn off?").font(.headline)
+                    Text(wake ? "Enable output?" : action.target ? "Turn on?" : "Turn off?").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                     HStack(spacing:10) {
                         Button { pending = nil } label: {
                             Image(systemName:"xmark").frame(maxWidth:.infinity,minHeight:44)
@@ -413,7 +501,7 @@ private struct RedodoSwitches: View {
                         Button {
                             guard ready, action.expires > Date(), pending?.expires == action.expires else { return }
                             pending = nil
-                            radio.changeDischarge(id,to:action.target,reserve:reserve)
+                            if wake { radio.wakeOutput(id) } else { radio.changeDischarge(id,to:action.target,reserve:reserve) }
                         } label: {
                             Image(systemName:"checkmark").foregroundStyle(action.target ? lime : Color.red)
                                 .frame(maxWidth:.infinity,minHeight:44)
@@ -425,12 +513,13 @@ private struct RedodoSwitches: View {
             } else {
                 Button {
                     guard ready, let state else { return }
-                    pending = Intent(reserve:reserve,target:!state,expires:Date().addingTimeInterval(12))
+                    pending = Intent(reserve:reserve,wake:wake,target:!state,expires:Date().addingTimeInterval(12))
                 } label: {
                     VStack(spacing:7) {
-                        Image(systemName:reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color)
+                        Image(systemName:wake ? "sunrise.fill" : reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color)
                         Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                        Text(state.map { $0 ? "ON" : "OFF" } ?? "Waiting").font(.caption.bold()).foregroundStyle(color)
+                        if wake { Text("Enable output").font(.caption).foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.7) }
+                        else if let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(color) }
                     }.padding(10).frame(maxWidth:.infinity,minHeight:112)
                         .background(surface,in:shape).overlay(shape.fill(color.opacity(0.045)))
                         .overlay(shape.stroke(color.opacity(0.28))).contentShape(shape)
@@ -442,14 +531,20 @@ private struct RedodoSwitches: View {
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     let r = connected && radio.active?.identifier == id ? radio.sample : nil
                     let fresh = r.map { (0...10).contains(tick.date.timeIntervalSince($0.date)) } ?? false
-                    VStack(alignment:.leading,spacing:12) {
+                    VStack(alignment:.center,spacing:12) {
                         Text("DEVICE CONTROLS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
                         if fresh, let event = radio.emergencyEvent {
                             Label(event,systemImage:"bolt.shield.fill").font(.subheadline).foregroundStyle(startOrange)
                         }
-                        if fresh, let reading = r, !reading.ordinaryOutput, !reading.hasFreshCutoff(at:tick.date) {
+                        if fresh, let reading = r, !reading.switchStateKnown, !reading.hasFreshCutoff(at:tick.date) {
                             LabeledContent("Output",value:reading.outputState).foregroundStyle(startOrange)
                             Text(reading.outputDetail).font(.caption)
+                        }
+                        HStack(alignment:.top,spacing:10) {
+                            control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date,wake:true)
+                            VStack(spacing:6) {
+                                EmergencyControl(radio:radio,id:id,connected:connected && (pending?.expires ?? .distantPast) <= tick.date)
+                            }.frame(maxWidth:.infinity)
                         }
                         HStack(spacing:10) {
                             control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date)
@@ -459,9 +554,11 @@ private struct RedodoSwitches: View {
                             Text("Engine off. Disconnect loads and chargers. " + (action.reserve ? (action.target ? "Reserve can interrupt output near 25%." : "Starting capacity will no longer be reserved.") : (action.target ? "This can energize the terminals." : "This interrupts output.")))
                                 .font(.caption).foregroundStyle(startOrange)
                         }
-                        Text(radio.capturing ? "Read-only capture · controls and polling paused" : radio.controlMessage ?? (radio.canSwitch(id) ? "Confirm each change with all loads disconnected." : "Locked until the supported pack is idle, above 25% and clear of warnings."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }.card()
+                        if radio.capturing || fresh || radio.controlMessage != nil {
+                            Text(radio.capturing ? "Read-only capture · controls and polling paused" : radio.controlMessage ?? "Confirm changes with the engine off and loads disconnected.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.multilineTextAlignment(.center).card()
                 }
                 .onDisappear { pending = nil }
                 .onChange(of:phase) { _,_ in pending = nil }
@@ -471,23 +568,9 @@ private struct RedodoSwitches: View {
 }
 
 private struct PowerPanel: View {
-    let id: UUID
-    let percent: Int?
-    let connected: Bool
-    let release: () -> Void
-    @AppStorage private var threshold: Int
     let brand:Brand
-    @ObservedObject var radio:Radio
-
-    init(radio:Radio,id: UUID, brand:Brand, percent: Int?, connected: Bool, release: @escaping () -> Void) {
-        self.id = id
-        self.brand = brand
-        self.radio = radio
-        self.percent = percent
-        self.connected = connected
-        self.release = release
-        _threshold = AppStorage(wrappedValue: 25, "warning." + id.uuidString)
-    }
+    let connected:Bool
+    let release:() -> Void
     @State private var selected: Int?
     private struct Control {
         let title, symbol: String
@@ -504,22 +587,24 @@ private struct PowerPanel: View {
         Control("Discharge","bolt.horizontal.fill",lime,"The Discharge Function switch in Redodo controls output. Disconnect loads and chargers before changing it."),
         Control("Power reserve","battery.25percent",Color(red:0.35,green:0.72,blue:1),"Redodo describes a starting reserve of about 25%. Confirm changes below."),
         Control("Self-heating","thermometer.medium",startOrange,"This model heats automatically. WireBAT cannot yet confirm heater activity or a manual switch."),
-        Control("Cutoff","battery.0percent",.cyan,"The controller cutoff is separate from the local warning below. An adjustable cutoff has not been confirmed."),
-        Control("Override","bolt.shield.fill",startOrange,"Redodo calls this Emergency Discharge. Availability depends on the reserve cutoff."),
+        Control("Cutoff","battery.0percent",.cyan,"The controller cutoff is separate from the warning in Settings. An adjustable cutoff has not been confirmed."),
+        Control("Override","bolt.shield.fill",startOrange,"Redodo calls this Emergency Discharge. Review the orange button in Device Controls after resolving the cutoff."),
         Control("Turn off","power",Color(red:1,green:0.30,blue:0.31),"Turn Off is in Redodo. Disconnecting Bluetooth here leaves the battery powered as before.")
     ]
     var body: some View {
         VStack(alignment:.leading,spacing:12) {
-            Label("Battery guide",systemImage:"info.circle").font(.headline)
-            Text(brand == .redodo ? "Tap a tile for details." : "Tap for details. Epoch controls are unverified.").font(.caption).foregroundStyle(.secondary)
-            LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
-                ForEach(controls.indices.dropFirst(brand == .redodo ? 2 : 0),id: \.self) { index in tile(index) }
-            }
-            if let selected {
-                VStack(alignment:.leading,spacing:6) {
-                    Label(controls[selected].title,systemImage:"info.circle").foregroundStyle(controls[selected].tint)
-                    Text(brand == .redodo ? controls[selected].detail : "WireBAT has no verified Epoch command for this feature. Check your controller’s app for availability.").font(.subheadline)
-                }.frame(maxWidth:.infinity,alignment:.leading).card()
+            if brand == .epoch || brand == .elite {
+                Label("Battery guide",systemImage:"info.circle").font(.headline)
+                Text("Tap for details. Epoch controls are unverified.").font(.caption).foregroundStyle(.secondary)
+                LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
+                    ForEach(controls.indices,id: \.self) { index in tile(index) }
+                }
+                if let selected {
+                    VStack(alignment:.leading,spacing:6) {
+                        Label(controls[selected].title,systemImage:"info.circle").foregroundStyle(controls[selected].tint)
+                        Text("WireBAT has no verified Epoch command for this feature. Check your controller’s app for availability.").font(.subheadline)
+                    }.frame(maxWidth:.infinity,alignment:.leading).card()
+                }
             }
             if connected {
                 Button(action:release) {
@@ -527,17 +612,7 @@ private struct PowerPanel: View {
                         .font(.subheadline.bold()).frame(maxWidth:.infinity).padding(.vertical,6)
                 }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
             }
-            VStack(alignment:.leading,spacing:8) {
-                LabeledContent {
-                    Text("\(threshold)%").font(.title3.bold().monospacedDigit()).foregroundStyle(accent)
-                } label: { Label("Low battery warning",systemImage:"bell.badge").font(.subheadline.bold()) }
-                Slider(value:Binding(get:{Double(threshold)},set:{threshold = Int($0.rounded())}),in:1...99,step:1)
-                    .tint(accent).accessibilityLabel("Low battery warning").accessibilityValue("\(threshold) percent")
-                if let percent, percent <= threshold {
-                    Label("At or below your warning level",systemImage:"exclamationmark.triangle.fill").foregroundStyle(startOrange)
-                }
-                Text("On-screen warning only. Battery cutoff stays unchanged.").font(.caption).foregroundStyle(.secondary)
-            }.card()
+
         }
     }
     private func tile(_ index:Int) -> some View {
@@ -599,7 +674,7 @@ private struct IndicatorRow: View {
                 }
             }
             if let selection {
-                Text((cached ? "Last reading · " : "") + items[selection].detail)
+                Text(items[selection].detail)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false, vertical:true)
             }
         }
@@ -611,7 +686,7 @@ private struct CellPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             LabeledContent("Cell voltages", value: sample.cells.isEmpty ? "Pending" : "Δ \(sample.spread) mV").font(.headline)
-            if sample.cells.isEmpty { Text("Waiting for cell data").font(.caption) }
+            if sample.cells.isEmpty { Text("—").font(.caption) }
             ForEach(sample.cells.indices, id: \.self) { i in
                 HStack {
                     Text("Cell \(i+1)").font(.caption)
@@ -675,7 +750,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             "ready":selected && available, "connecting":selected && !available && status == "Connecting…",
             "busy":waiting, "pulse":pulse, "failed":failed]
         if let item {
-            if item.brand == .redodo, let r = snapshots[item.id] {
+            if item.brand == .anker, let r = station ?? logs[item.id]?.last?.station {
+                data["charge"] = "\(r.percent)%"
+                data["voltage"] = "\(r.values[173] ?? 0) W in"
+                data["current"] = "\(r.values[174] ?? 0) W out"
+            } else if item.brand == .redodo, let r = snapshots[item.id] {
                 data["charge"] = "\(r.percent)%"
                 data["voltage"] = String(format:"%.2f V",r.volts)
                 data["current"] = String(format:"%.2f A",r.amps)
@@ -702,12 +781,13 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var logErrors = Set<UUID>()
     func recordPoint(_ id:UUID, _ reading:BatteryPoint) {
         var point = reading
-        field.add("SOC=\(point.percent)% V=\(point.volts) A=\(point.amps)")
+        if let r = point.station { field.add("SOLIX SOC=\(r.percent)% input=\(r.values[173] ?? -1) output=\(r.values[174] ?? -1)") } else { field.add("SOC=\(point.percent)% V=\(point.volts) A=\(point.amps)") }
         point.background = UIApplication.shared.applicationState == .background
         guard records.contains(where:{ $0.id == id }) else { return }
         if let last = logs[id]?.last, last.date >= point.date { return }
         let previous = logs[id]?.last?.date
         logs[id,default:[]].append(point)
+        fleet.publishWidgets(force:previous == nil || logs[id]?.dropLast().last?.percent != point.percent)
         do {
             try logStore.append(point,for:id)
             if let previous, Int(previous.timeIntervalSince1970/3600) != Int(point.date.timeIntervalSince1970/3600) {
@@ -737,6 +817,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         if enabled {
             guard pendingSwitch == nil else { captureStatus = "Wait for the current command to finish."; return }
             field.stop()
+            wakeQuery = nil
             capturing = true
             UserDefaults.standard.set(true,forKey:"passive." + item.id.uuidString)
             auto = false
@@ -749,6 +830,9 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             passive.removeAll()
             trace.removeAll()
             response = ""
+            wakeQuery = nil
+            review = nil
+            sentRecovery = nil
             emergencyReplyAt = nil
             emergencyEvent = nil
             controlMessage = nil
@@ -812,6 +896,19 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             for key in ["lastID","lastName","lastTime","lastPacket"] { UserDefaults.standard.removeObject(forKey:key) }
         }
     }
+    // The header follows the Bluetooth session. Output commands have separate confirmations.
+    func redodoLinked(_ id:UUID) -> Bool {
+        brand == .redodo && active?.identifier == id && active?.state == .connected
+    }
+    func setRedodoLink(_ on:Bool, for item:BatteryRecord) {
+        guard item.brand == .redodo, fleet.sessions[item.id] === self else { return }
+        if on {
+            guard active == nil else { return }
+            reconnect(item)
+        } else if redodoLinked(item.id) {
+            disconnect()
+        }
+    }
     func reconnect(_ item: BatteryRecord) {
         guard ready else { return }
         if self === fleet.scanner {
@@ -829,6 +926,86 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
         names[item.id] = item.name
         connect(device, as:item.brand)
+    }
+    private var solix = SolixSession()
+    @Published var station:StationReading?
+    @Published private(set) var stationNotice = ""
+    private var stationAction:(key:UUID,op:Int,value:Int)?
+    private var stationModel = false
+    var stationReady:Bool { stationModel && solix.ready && available && stationAction == nil && !capturing }
+    private func stationFail(_ reason:String) {
+        signal(true)
+        status = reason
+        auto = false
+        available = false
+        stationAction = nil
+        station = nil
+        solix = SolixSession()
+        input = nil
+        output = nil
+    }
+    private func stationSend(_ data:Data) {
+        guard brand == .anker, !capturing, let p = active, p.state == .connected, let output,
+              output.uuid.uuidString == SolixSession.tx, input?.isNotifying == true else { return }
+        let acknowledged = output.properties.contains(.write)
+        guard acknowledged || (output.properties.contains(.writeWithoutResponse) && p.canSendWriteWithoutResponse) else {
+            stationFail("Bluetooth busy · reconnect")
+            return
+        }
+        field.add("SOLIX TX · step \(solix.step) · \(data.count) bytes")
+        p.writeValue(data,for:output,type:acknowledged ? .withResponse : .withoutResponse)
+        signal(false)
+    }
+    func setStation(_ id:UUID,op:Int,value:Int,expected:Int?,session:ObjectIdentifier) {
+        guard stationReady, active?.identifier == id, session == ObjectIdentifier(solix),
+              UIApplication.shared.applicationState == .active, let station,
+              (0...10).contains(Date().timeIntervalSince(station.date)),
+              ([70,76,82].contains(op) || (expected != nil && station.values[Self.stationKey(op)] == expected)),
+              let bytes = try? solix.command(op,value) else { stationNotice = "No change sent · refresh first"; return }
+        let key = UUID()
+        stationAction = (key,op,value)
+        stationNotice = "Checking station…"
+        stationSend(bytes)
+        if [70,76,82].contains(op) {
+            stationNotice = "Screen request sent · verify on station"
+            DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
+                if self?.stationAction?.key == key { self?.stationAction = nil }
+            }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self] in
+            if self?.stationAction?.key == key { self?.request() }
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+9) { [weak self] in
+            guard let self, self.stationAction?.key == key else { return }
+            self.stationAction = nil
+            self.stationNotice = "Change unconfirmed · check station"
+        }
+    }
+    var stationSession:ObjectIdentifier { ObjectIdentifier(solix) }
+    static func stationKey(_ op:Int) -> Int { [74:183,75:193,79:207][op] ?? -1 }
+    private func receiveStation(_ p:CBPeripheral,_ bytes:Data) {
+        field.add("SOLIX RX · step \(solix.step) · \(bytes.count) bytes")
+        do {
+            let session = solix
+            for d in try session.receive(bytes) {
+                guard session === solix else { return }
+                stationSend(d)
+            }
+            if !solix.ready { status = "Pairing · step \(solix.step)"; return }
+            guard let r = solix.reading, station?.date != r.date else { return }
+            station = r
+            if let v = r.values[177] { firmware = String(v).map(String.init).joined(separator:".") }
+            if let change = stationAction, r.values[Self.stationKey(change.op)] == change.value {
+                stationAction = nil
+                stationNotice = "Confirmed by station"
+            }
+            if r.values[183] == nil || r.values[193] == nil { stationModel = false }
+            status = stationModel ? "Reading received" : "Reading received · model unconfirmed"
+            recordPoint(p.identifier,BatteryPoint(date:r.date,percent:r.percent,volts:0,amps:0,station:r))
+            signal(false)
+            if !available { available = true; auto = true }
+        } catch { stationFail("SOLIX session unsupported · step \(solix.step)") }
     }
     private var polling: Timer?
     private var lastPoll = Date.distantPast
@@ -865,7 +1042,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published var trace: [String] = []
     private var command: UInt8 = 3
     var report: String {
-        (["WireBAT 0.13.0 (24) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
+        (["WireBAT 0.13.1 (25) • " + brand.rawValue, status] + details.sorted() + trace).joined(separator: "\n")
     }
     func logPacket(_ label: String, _ data: Data) {
         let hex = data.prefix(256).map { String(format:"%02X",$0) }.joined(separator:" ")
@@ -908,7 +1085,63 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     @Published private(set) var emergencyEvent:String?
     private var emergencyReplyAt:Date?
     private var cutoffBeforeReply:Double?
+    private var review: (key:UUID, start:Date)?
+    private var sentRecovery: UUID?
+    func validIntent(_ key:UUID?) -> Bool {
+        guard let review, key == review.key else { return false }
+        return (0..<12).contains(Date().timeIntervalSince(review.start))
+    }
+    func canRecover(_ id:UUID) -> Bool {
+        guard wakeQuery == nil, !capturing, brand == .redodo, let p = active, p.identifier == id,
+              p.state == .connected, p.name?.hasPrefix("R-12100DBHA90-") == true,
+              firmware == "6.1.2", available, input?.isNotifying == true,
+              output?.properties.contains(.write) == true, pendingSwitch == nil,
+              emergencyReplyAt == nil, sentRecovery == nil,
+              UIApplication.shared.applicationState == .active,
+              let sample, sample.recoveryCandidate else { return false }
+        return true
+    }
+    func armRecovery(_ id:UUID) -> UUID? {
+        guard canRecover(id) else { return nil }
+        let key = UUID()
+        review = (key,Date())
+        if !waiting { request() }
+        return key
+    }
+    func rechecked(_ id:UUID,_ key:UUID?) -> Bool {
+        guard validIntent(key), canRecover(id), !waiting, let review, let sample else { return false }
+        return sample.date > review.start && Date().timeIntervalSince(sample.date) < 5
+    }
+    func confirmRecovery(_ id:UUID,_ key:UUID) {
+        guard rechecked(id,key), let p = active, let output else { review = nil; return }
+        review = nil
+        sentRecovery = key
+        emergencyEvent = "Emergency discharge requested · awaiting reply"
+        let bytes = Data([0,0,4,1,0x18,0x55,0xaa,0x1c])
+        signal(false)
+        logPacket("TX FFE2",bytes)
+        p.writeValue(bytes,for:output,type:.withResponse)
+        DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
+            guard let self, self.sentRecovery == key else { return }
+            self.emergencyEvent = "No reply · verify output before reconnecting"
+            self.field.add(self.emergencyEvent!)
+        }
+    }
+    private static let emergencyAck = Data([0,0,5,1,0x98,0x55,0xaa,0,0x9d])
+    private func trackRecovery(_ value:PackSample) {
+            if let reply = emergencyReplyAt, (0...10).contains(value.date.timeIntervalSince(reply)),
+               let previous = cutoffBeforeReply, value.outputState == "Recovery", value.protection == 0, value.fault == 0,
+               value.output >= 10, value.output > previous {
+                emergencyReplyAt = nil
+                emergencyEvent = String(format:"Emergency discharge · output %.2f → %.2f V",previous,value.output)
+                field.add(emergencyEvent!)
+            } else if sentRecovery == nil && emergencyReplyAt == nil && value.outputState != "Recovery" {
+                emergencyEvent = nil
+            }
+    }
     private func observeEmergencyReply() {
+        review = nil
+        sentRecovery = nil
         let now = Date()
         cutoffBeforeReply = sample.flatMap {
             $0.hasFreshCutoff(at:now) ? $0.output : nil
@@ -922,29 +1155,58 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             self.emergencyEvent = "Emergency discharge reply received. Output unconfirmed."
             self.field.add(self.emergencyEvent!)
         }
-        if !waiting && pendingSwitch == nil { request() }
+        if !capturing && !waiting && pendingSwitch == nil { request() }
     }
-    private var pendingSwitch:(token:UUID,target:Bool,reserve:Bool)?
+    private var pendingSwitch:(token:UUID,target:Bool,reserve:Bool,wake:Bool)?
     private var acknowledged = false
-    func canSwitch(_ id:UUID) -> Bool {
-        guard !capturing else { return false }
-        guard brand == .redodo, let p = active, p.identifier == id,
+    func canSwitch(_ id:UUID,reserve:Bool,target:Bool) -> Bool {
+        guard wakeQuery == nil, !capturing, brand == .redodo, let p = active, p.identifier == id, p.state == .connected,
               p.name?.hasPrefix("R-12100DBHA90-") == true, firmware == "6.1.2",
-              let s = sample, s.ordinaryOutput, s.dischargeEnabled != nil, s.fault == 0, s.protection == 0,
-              s.amps == 0, s.percent > 25, (0...10).contains(Date().timeIntervalSince(s.date)),
-              available, input?.isNotifying == true, output?.properties.contains(.write) == true, !waiting, pendingSwitch == nil else { return false }
-        return true
+              let s = sample, s.outputState != "Unknown",
+              (reserve ? s.reserveEnabled : s.dischargeEnabled) == !target,
+              (0...10).contains(Date().timeIntervalSince(s.date)), available,
+              input?.isNotifying == true, output?.properties.contains(.write) == true,
+              !waiting, pendingSwitch == nil, sentRecovery == nil, emergencyReplyAt == nil else { return false }
+        if !reserve && !target { return true }
+        guard s.fault == 0, s.protection == 0 else { return false }
+        if reserve { return true }
+        return (s.outputState == "Off" || s.outputState == "Off after recovery") && s.amps == 0 && s.percent > 25
     }
-    func changeDischarge(_ id:UUID,to target:Bool,reserve:Bool = false) {
-        guard canSwitch(id), (reserve ? sample?.reserveEnabled : sample?.dischargeEnabled) == !target, let p = active, let output,
+    // Both observed On sequences refreshed 16 then 71 after status confirmed output.
+    // Keep these replies out of the status decoder and diagnostic payload logs.
+    private var wakeQuery:(token:UUID, code:UInt8)?
+    private func sendWakeQuery(_ code:UInt8, on p:CBPeripheral) {
+        guard !capturing, active === p, p.state == .connected, brand == .redodo,
+              UIApplication.shared.applicationState == .active, input?.isNotifying == true,
+              let output, output.properties.contains(.write), !waiting else { return }
+        let token = UUID()
+        wakeQuery = (token,code)
+        let data = Data([0,0,4,1,code,0x55,0xaa,code+4])
+        logPacket("TX FFE2",data)
+        p.writeValue(data,for:output,type:.withResponse)
+        DispatchQueue.main.asyncAfter(deadline:.now()+3) { [weak self] in
+            guard let self, self.wakeQuery?.token == token else { return }
+            self.wakeQuery = nil
+            self.field.add("Wake refresh timed out")
+        }
+    }
+
+    // Manual output restore only. Never substitute emergency discharge or queue a wake.
+    func wakeOutput(_ id:UUID) {
+        guard canSwitch(id,reserve:false,target:true) else { return }
+        changeDischarge(id,to:true,wake:true)
+    }
+    func changeDischarge(_ id:UUID,to target:Bool,reserve:Bool = false,wake:Bool = false) {
+        guard canSwitch(id,reserve:reserve,target:target), let p = active, let output,
               UIApplication.shared.applicationState == .active else {
             controlMessage = "No change sent. Check the latest reading."
             return
         }
         let token = UUID()
-        pendingSwitch = (token,target,reserve)
+        review = nil
+        pendingSwitch = (token,target,reserve,wake && target && !reserve)
         acknowledged = false
-        controlMessage = "Waiting for controller…"
+        controlMessage = "Sending…"
         let cmd:UInt8 = target ? 0x0c : 0x0d
         let bytes:Data
         if reserve {
@@ -969,11 +1231,19 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
                 recorder?.stop()
                 captureStatus = "Armed · connect to record"
             }
+            wakeQuery = nil
+            review = nil
+            sentRecovery = nil
             emergencyReplyAt = nil
             emergencyEvent = nil
             cutoffBeforeReply = nil
             controlMessage = pendingSwitch == nil ? nil : "Disconnected during change. Verify output."
             pendingSwitch = nil
+            solix = SolixSession()
+            station = nil
+            stationAction = nil
+            stationNotice = ""
+            stationModel = false
             epoch = nil
             elite = nil
             epochCells = []
@@ -989,7 +1259,9 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             ticket = UUID()
         }
     }
-    @Published var sample: PackSample?
+    @Published var sample: PackSample? {
+        didSet { if sample?.recoveryCandidate != true { review = nil } }
+    }
     @Published var available = false
     private var readTask = UIBackgroundTaskIdentifier.invalid
     func protectPendingRead() {
@@ -1018,7 +1290,13 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     private var output: CBCharacteristic?
     private var ticket = UUID()
     func request() {
-        guard !capturing else { return }
+        guard wakeQuery == nil, !capturing else { return }
+        if brand == .anker {
+            guard available, solix.ready, let data = try? solix.command() else { return }
+            lastPoll = Date()
+            stationSend(data)
+            return
+        }
         if pendingSwitch != nil && !acknowledged { return }
         guard let p = active, let input, available, !waiting else { return }
         lastPoll = Date()
@@ -1027,7 +1305,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         command = 3
         response = ""
         packet.removeAll()
-        status = "Waiting for status…"
+        status = "Reading…"
         ticket = UUID()
         let id = ticket
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
@@ -1047,6 +1325,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             captureStatus = recorder.summary
             return
         }
+        if brand == .anker, p === active, c === input {
+            guard error == nil, c.isNotifying, let start = try? solix.opening() else { stationFail("SOLIX notifications unavailable"); return }
+            stationSend(start)
+            return
+        }
         guard p === active, c === input, waiting else { return }
         guard error == nil, c.isNotifying else {
             waiting = false
@@ -1064,6 +1347,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         switch brand {
         case .redodo: bytes = Data([0,0,4,1,0x13,0x55,0xaa,0x17])
         case .epoch: bytes = EpochReading.query(command)
+        case .anker: return
         case .elite: bytes = EliteReading.request
         }
         logPacket("TX " + output.uuid.uuidString, bytes)
@@ -1072,6 +1356,8 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
         guard p === active, c === output, let error else { return }
+        if brand == .anker { stationFail("SOLIX write failed"); stationNotice = "Change unconfirmed"; return }
+        if wakeQuery != nil { wakeQuery = nil; field.add("Wake refresh failed"); return }
         if pendingSwitch != nil {
             pendingSwitch = nil
             controlMessage = "Write failed. Check the battery before retrying."
@@ -1087,7 +1373,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             guard let payload = try EpochReading.payload(packet, command) else { return }
             if command == 3 {
                 let value = try EpochReading(payload)
-                recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.soc,volts:value.volts,amps:value.amps))
+                recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.soc,volts:value.volts,amps:value.amps,batteryC:value.temps.first,secondC:value.temps.dropFirst().first))
                 epochCache[p.identifier] = value
                 cellCache[p.identifier] = []
                 UserDefaults.standard.set(try? JSONEncoder().encode(value),forKey:"epoch." + p.identifier.uuidString)
@@ -1117,6 +1403,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         guard let item else { return }
         brand = item.brand
         if brand == .redodo && UserDefaults.standard.bool(forKey:"passive." + item.id.uuidString) {
+            wakeQuery = nil
             capturing = true
             _ = recorderFor(item.id)
             captureStatus = "Armed · connect to record"
@@ -1136,9 +1423,9 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             do { logs[item.id] = try logStore.load(item.id) } catch { logErrors.insert(item.id) }
             if logs[item.id]?.isEmpty == true {
                 if let r = snapshots[item.id] {
-                    logs[item.id] = [BatteryPoint(date:r.date,percent:r.percent,volts:r.volts,amps:r.amps)]
+                    logs[item.id] = [BatteryPoint(date:r.date,percent:r.percent,volts:r.volts,amps:r.amps,outputVolts:r.output,batteryC:Double(r.celsius),secondC:Double(r.board))]
                 } else if let r = epochCache[item.id] {
-                    logs[item.id] = [BatteryPoint(date:r.date,percent:r.soc,volts:r.volts,amps:r.amps)]
+                    logs[item.id] = [BatteryPoint(date:r.date,percent:r.soc,volts:r.volts,amps:r.amps,batteryC:r.temps.first,secondC:r.temps.dropFirst().first)]
                 }
             }
             cellCache[item.id] = defaults.array(forKey:"cells." + key) as? [Int]
@@ -1235,6 +1522,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         let services = p.services ?? []
         let compatible = services.contains { service in
             switch brand {
+            case .anker: return service.uuid.uuidString == SolixSession.service
             case .epoch: return service.uuid == CBUUID(string:"FF00")
             case .redodo: return service.uuid == CBUUID(string:"FFE0")
             case .elite: return EliteReading.channels(service.uuid.uuidString) != nil
@@ -1251,6 +1539,23 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             return
         }
         if let error { status = error.localizedDescription; return }
+        if brand == .anker, service.uuid.uuidString == SolixSession.service {
+            let title = (names[p.identifier] ?? p.name ?? "").uppercased().replacingOccurrences(of:" ",with:"")
+            guard !title.contains("C300DC"), !title.contains("A1726") else { status = "Choose the AC model"; return }
+            stationModel = title.contains("A1722") || title.contains("SOLIXC300")
+            let cs = service.characteristics ?? []
+            guard let rx = cs.first(where:{$0.uuid.uuidString == SolixSession.rx}),
+                  let tx = cs.first(where:{$0.uuid.uuidString == SolixSession.tx}) else { status = "Missing SOLIX channels"; return }
+            input = rx
+            output = tx
+            status = "Connecting to SOLIX…"
+            p.setNotifyValue(true,for:rx)
+            let session = solix
+            DispatchQueue.main.asyncAfter(deadline:.now()+25) { [weak self] in
+                guard let self, self.solix === session, self.station == nil else { return }
+                self.stationFail("No C300 reading · step \(session.step) · reconnect")
+            }
+        }
         if brand == .redodo, service.uuid == CBUUID(string: "FFE0") {
             let chars = service.characteristics ?? []
             input = chars.first { $0.uuid == CBUUID(string: "FFE1") && $0.properties.contains(.notify) }
@@ -1284,28 +1589,21 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
     }
     private func saveElite(_ value:EliteReading,from p:CBPeripheral) {
-        recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.percent,volts:value.volts,amps:value.amps))
+        recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.percent,volts:value.volts,amps:value.amps,batteryC:value.temperatures.first,secondC:value.temperatures.dropFirst().first))
         elite = value
         eliteSnapshot = value
         UserDefaults.standard.set(try? JSONEncoder().encode(value),forKey:"elite." + p.identifier.uuidString)
         status = "Elite reading received"
     }
     private func saveRedodo(_ value:PackSample, from p:CBPeripheral, bytes:Data) {
-            recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.percent,volts:value.volts,amps:value.amps))
+            recordPoint(p.identifier,BatteryPoint(date:value.date,percent:value.percent,volts:value.volts,amps:value.amps,outputVolts:value.output,batteryC:Double(value.celsius),secondC:Double(value.board)))
             field.add("Redodo cellC=\(value.celsius) board=\(value.board) cells=\(value.cells) protection=\(value.protection) fault=\(value.fault) balance=\(value.balance) output=\(value.output)")
-            if let reply = emergencyReplyAt, (0...10).contains(value.date.timeIntervalSince(reply)),
-               let previous = cutoffBeforeReply, value.outputState == "Recovery", value.protection == 0, value.fault == 0,
-               value.output > previous {
-                emergencyReplyAt = nil
-                emergencyEvent = String(format:"Emergency discharge · output %.2f → %.2f V",previous,value.output)
-                field.add(emergencyEvent!)
-            } else if emergencyReplyAt == nil && value.outputState != "Recovery" {
-                emergencyEvent = nil
-            }
-            if let pendingSwitch, acknowledged, value.ordinaryOutput, value.fault == 0, value.protection == 0, (pendingSwitch.reserve ? value.reserveEnabled : value.dischargeEnabled) == pendingSwitch.target {
+            trackRecovery(value)
+            if let pendingSwitch, acknowledged, value.outputState != "Unknown", (pendingSwitch.reserve || !pendingSwitch.target || ((value.outputState == "On" || value.outputState == "Recovery") && value.fault == 0 && value.protection == 0)), (pendingSwitch.reserve ? value.reserveEnabled : value.dischargeEnabled) == pendingSwitch.target {
                 controlMessage = (pendingSwitch.reserve ? "Reserve" : "Discharge") + (pendingSwitch.target ? " enabled · confirmed" : " disabled · confirmed")
                 self.pendingSwitch = nil
                 field.add(controlMessage!)
+                if pendingSwitch.wake { sendWakeQuery(0x16, on:p) }
             } else if pendingSwitch == nil { controlMessage = nil }
             field.add(String(format:"Status68=%02X Status70=%02X ",Int(value.outputByte ?? 0),Int(value.reserveByte ?? 0)) + value.outputState)
             field.add("Discharge=\(value.dischargeEnabled == true) reserve=\(value.reserveEnabled == true)")
@@ -1345,7 +1643,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
                 guard let body = try EpochReading.payload(passive,3) else { return }
                 passive.removeAll()
                 let r = try EpochReading(body)
-                recordPoint(p.identifier,BatteryPoint(date:r.date,percent:r.soc,volts:r.volts,amps:r.amps))
+                recordPoint(p.identifier,BatteryPoint(date:r.date,percent:r.soc,volts:r.volts,amps:r.amps,batteryC:r.temps.first,secondC:r.temps.dropFirst().first))
                 epochCache[p.identifier] = r
                 UserDefaults.standard.set(try? JSONEncoder().encode(r),forKey:"epoch." + p.identifier.uuidString)
                 epochCells = []
@@ -1361,10 +1659,35 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             guard p === active, let recorder, error == nil, let bytes = c.value,
                   c.properties.contains(.notify) || c.properties.contains(.indicate) else { return }
             if recorder.register(c) { recorder.subscription(c,ok:true) }
-            if let reading = recorder.ingest(c,data:bytes,before:sample) {
+            let isReply = c.service?.uuid == CBUUID(string:"FFE0") && c.uuid == CBUUID(string:"FFE1") && bytes == Self.emergencyAck
+            if isReply { observeEmergencyReply() }
+            if let reading = recorder.ingest(c,data:bytes,before:sample,isEmergencyReply:isReply) {
+                trackRecovery(reading)
                 sample = reading
             }
             captureStatus = recorder.summary
+            return
+        }
+        if p === active, c === input, brand == .redodo {
+            if error != nil { wakeQuery = nil }
+            if let data = c.value, data.count >= 7, data.starts(with:[0,0]),
+               [0x96,0xf1].contains(data[data.startIndex+4]), data[data.startIndex+5] == 0x55, data[data.startIndex+6] == 0xaa {
+                guard let query = wakeQuery, error == nil, data[data.startIndex+4] == query.code | 0x80 else { return }
+                wakeQuery = nil
+                guard data.count == (query.code == 0x16 ? 89 : 81),
+                      Int(data[data.startIndex+2])+4 == data.count, data[data.startIndex+3] == 1, data[data.startIndex+7] == 0,
+                      data.dropLast().reduce(UInt8(0),&+) == data.last else {
+                    field.add("Invalid Wake refresh reply")
+                    return
+                }
+                if query.code == 0x16 { sendWakeQuery(0x71,on:p) }
+                return
+            }
+        }
+        if brand == .anker {
+            guard p === active, c === input else { return }
+            if let data = c.value, error == nil { receiveStation(p,data) }
+            else { stationFail("SOLIX read failed") }
             return
         }
         if p === active, field.current != nil {
@@ -1378,7 +1701,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         if p === active, brand == .redodo, c === input, error == nil, let data = c.value,
            data.count == 9, data.starts(with:[0,0,5,1]), data.dropLast().reduce(UInt8(0),&+) == data.last {
             let b = Array(data)
-            if data == Data([0,0,5,1,0x98,0x55,0xaa,0,0x9d]) {
+            if data == Self.emergencyAck {
                 observeEmergencyReply()
                 return
             }
@@ -1396,7 +1719,13 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             return
         }
         if p === active, c === input, waiting {
-            guard error == nil, let chunk = c.value else { auto = false; waiting = false; signal(true); status = "Read failed"; return }
+            guard error == nil, let chunk = c.value else {
+                if brand != .redodo { auto = false }
+                waiting = false
+                signal(true)
+                status = auto ? "Read failed · Retrying" : "Read failed"
+                return
+            }
             logPacket("RX " + c.uuid.uuidString, chunk)
             if brand == .epoch { receiveEpoch(p,chunk); return }
             if brand == .elite {
@@ -1418,8 +1747,10 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             guard packet.count >= 105 else { return }
             waiting = false
             guard let value = PackSample(packet) else {
-                auto = false
-                signal(true); status = "Unrecognized response (\(packet.count) bytes)"
+                field.add("Rejected Redodo status (\(packet.count) bytes)")
+                packet.removeAll()
+                signal(true)
+                status = auto ? "Invalid reading · Retrying" : "Invalid reading"
                 return
             }
             saveRedodo(value,from:p,bytes:packet)
@@ -1452,6 +1783,12 @@ struct PackSample: Codable {
         default: return "Unknown"
         }
     }
+    var recoveryCandidate: Bool {
+        hasFreshCutoff(at:Date()) && fault == 0 && protection == 0 && output < 2 &&
+        amps == 0 && percent > 0 && (12...14.6).contains(volts) &&
+        cells.allSatisfy { (3000...3650).contains($0) } &&
+        (0...45).contains(celsius) && (0...45).contains(board)
+    }
     func hasFreshCutoff(at now:Date) -> Bool {
         outputState == "Cutoff" && (0...10).contains(now.timeIntervalSince(date))
     }
@@ -1466,10 +1803,11 @@ struct PackSample: Codable {
         return outputState + String(format:" · %d%% · output %.2f V · pack %.2f V · P %08X F %08X",percent,output,volts,protection,fault)
     }
     var ordinaryOutput: Bool { outputState == "On" || outputState == "Off" }
+    var switchStateKnown: Bool { ordinaryOutput || outputState == "Recovery" || outputState == "Off after recovery" }
     var outputDetail: String {
         switch outputState {
         case "Cutoff": return "Output cutoff detected. The cause is unknown. Check Redodo for controller warnings."
-        case "Recovery": return "This flag can persist after discharge changes. It does not confirm an active override."
+        case "Recovery": return "Discharge is enabled. The recovery flag can persist after switching."
         case "Off after recovery": return "Discharge is off. The recovery flag is still set."
         case "Off": return "Matches manual discharge off. Power reserve is reported separately."
         case "On": return "Discharge enabled. The reserve setting alone does not indicate a cutoff."
@@ -1598,17 +1936,26 @@ extension PackSample {
     var indicators: [PackIndicator] {
         let range = String(format:"%.3f–%.3f V", Double(cells.min() ?? 0)/1000, Double(cells.max() ?? 0)/1000)
         let flags = String(format:"Protection 0x%08X · Fault 0x%08X", protection, fault)
+        // Display-only candidates from mkeguy106/bmsmon, protection field at byte 76.
+        let codes:[(Int,String)] = [(4,"Overcharge"),(32,"Overdischarge"),(64,"Charge overcurrent"),(128,"Discharge overcurrent"),(256,"Too hot (charge)"),(512,"Too hot (discharge)"),(1024,"Too cold (charge)"),(2048,"Too cold (discharge)"),(16384,"Short circuit")]
+        let reasons = codes.filter { protection & $0.0 != 0 }.map { $0.1 }
+        let reason = reasons.first ?? ""
+        let short = reason.contains("overcurrent") ? "Overcurrent" : String(reason.split(separator:"(").first ?? "").trimmingCharacters(in:.whitespaces)
+        let clear = fault == 0 && protection == 0 && switchStateKnown
+        let bms = fault != 0 ? "Fault flag" : protection != 0 ? (short.isEmpty ? "Protection" : short+"?") : clear ? "Normal" : outputState
+        let cause = reasons.isEmpty ? "" : "Possible protection · " + reasons.joined(separator:", ") + ". "
+        let healthy = clear && spread <= 1 && cells.allSatisfy { (3000...3650).contains($0) }
+        let baseline = clear && ((-1...0).contains(celsius) && (-1...0).contains(board) || (celsius == 1 && board == 2))
         return [
             PackIndicator(name:"Balance", icon:"scalemass",
                 value:balance != 0 ? "Flag set" : (spread <= 1 ? "Balanced" : "Δ \(spread) mV"),
                 detail:"Cell spread \(spread) mV. " + (balance == 0 ? "No balancing flags set." : String(format:"Balance flags 0x%08X",balance)), attention:balance != 0),
-            PackIndicator(name:"Cells", icon:"battery.100percent.bolt",
-                value:spread <= 1 && protection == 0 && fault == 0 ? "Matched" : String(format:"%.3f V",Double(cells.min() ?? 0)/1000), detail:"Lowest cell · " + "\(cells.count) cells reporting \(range). Individual cell fault codes are unconfirmed.", attention:false),
-            PackIndicator(name:"BMS", icon:"cpu",
-                value: fault != 0 ? "Fault flag" : (protection != 0 ? "Protection" : (ordinaryOutput ? "Normal" : outputState)),
-                detail:outputDetail + " " + flags, attention:!ordinaryOutput || fault != 0 || protection != 0),
-            PackIndicator(name:"Temp", icon:"thermometer.medium", value:protection == 0 && fault == 0 && (-1...0).contains(celsius) && (-1...0).contains(board) ? "Normal" : String(format:"%.0f°F",Double(celsius)*1.8+32),
-                detail:"Matches the observed baseline only when marked normal. Heater activity unknown.", attention:protection != 0 || fault != 0)
+            PackIndicator(name:"Cells",icon:"battery.100percent.bolt",value:healthy ? "Healthy" : range.components(separatedBy:"–")[0]+" V",
+                detail:"Cell voltages · "+range+". "+(healthy ? "Healthy describes voltage agreement only. Capacity health is separate." : "Showing the lowest cell voltage."),attention:false),
+            PackIndicator(name:"BMS",icon:"cpu",value:bms,
+                detail:cause+outputDetail+" "+flags,attention:!clear),
+            PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:baseline ? "Normal temp" : "Unknown",
+                detail:(baseline ? "Temperatures match a previous normal reading. " : "")+"Heater activity is unconfirmed.",attention:false)
         ]
     }
 }
@@ -1626,12 +1973,33 @@ struct Dashboard {
     let indicators:[PackIndicator]
     var spread:Int { (cells.max() ?? 0) - (cells.min() ?? 0) }
     var state:String {
-        if let r = redodo, r.outputState != "On" { return r.outputState.uppercased() }
+        if let r = redodo {
+            if r.fault != 0 { return "FAULT" }
+            if r.protection != 0 { return "PROTECTION" }
+            if !r.switchStateKnown { return r.outputState.uppercased() }
+            if r.dischargeEnabled == false { return "DISCHARGE OFF" }
+            if abs(amps) < 0.05 { return "STANDBY" }
+        }
         return abs(amps) < 0.05 ? "IDLE" : amps > 0 ? "CHARGING" : "DISCHARGING"
+    }
+    func dialTime(at now:Date) -> (duration:String,label:String)? {
+        guard (0...10).contains(now.timeIntervalSince(date)), capacityValid,
+              (0...100).contains(percent), amps.isFinite, abs(amps) >= 0.05,
+              (protection ?? 0) == 0, state == "CHARGING" || state == "DISCHARGING" else { return nil }
+        // Approximate the advertised reserve, never use this estimate to control output.
+        let reserve = amps < 0 && redodo?.reserveEnabled == true
+        let points = amps > 0 ? 100 - percent : percent - (reserve ? 25 : 0)
+        let minutes = full * Double(points) * 0.6 / abs(amps)
+        guard minutes > 0, minutes.isFinite, minutes < Double(Int.max) else { return nil }
+        let n = max(1,Int(minutes.rounded()))
+        let hours = n / 60
+        let days = hours >= 24 ? "\(hours/24)d " : ""
+        let duration = days + "\(hours%24)h " + String(format:"%02dm",n%60)
+        return ("≈"+duration, amps > 0 ? "TO FULL" : reserve ? "TO RESERVE" : "LEFT")
     }
     var capacityValid:Bool { redodo?.capacityValid ?? (full > 0) }
     var estimatedRemaining:Double { full * Double(percent) / 100 }
-    var watts:Double { (redodo?.output ?? volts) * amps }
+    var watts:Double { volts * amps }
     var estimate:String? {
         if let redodo { return redodo.estimate }
         guard amps > 0.1, full > estimatedRemaining else { return nil }
@@ -1659,7 +2027,7 @@ struct Dashboard {
             PackIndicator(name:"Balance",icon:"scalemass",value:balanceText,
                 detail:balanceDetail + (valid ? " · Spread \(spread) mV" : ""),attention:active),
             PackIndicator(name:"Cells",icon:"battery.100percent.bolt",value:low,
-                detail:valid ? "Lowest of \(r.count) cells · \(low)" : "Waiting for individual cell voltages.",attention:false),
+                detail:valid ? "Lowest of \(r.count) cells · \(low)" : "Cell voltages unavailable.",attention:false),
             PackIndicator(name:"BMS",icon:"cpu",value:r.flags == 0 ? "No flags" : "Protection",
                 detail:([String(format:"Protection 0x%04X",r.flags)] + r.protections).joined(separator:" · "),attention:r.flags != 0),
             PackIndicator(name:"Self-heating",icon:"thermometer.medium",value:"Unknown",
@@ -1828,7 +2196,7 @@ final class PassiveCapture {
     }
     func discoverError() { issue = "Incomplete Bluetooth discovery" }
     // Only reassemble FFE1 status packets. Keep the original callback boundaries in JSONL.
-    func ingest(_ c:CBCharacteristic, data:Data, before:PackSample?, now:Date = Date()) -> PackSample? {
+    func ingest(_ c:CBCharacteristic, data:Data, before:PackSample?, isEmergencyReply:Bool = false, now:Date = Date()) -> PackSample? {
         guard let channel = channels[ObjectIdentifier(c)] else { return nil }
         let service = c.service?.uuid.uuidString ?? ""
         let uuid = c.uuid.uuidString
@@ -1871,7 +2239,9 @@ final class PassiveCapture {
             "direction":"battery→app","service_uuid":service,"uuid":uuid,"handle":NSNull(),
             "channel":channel,"payload_hex":payload,"length":data.count,"masked_bytes":data.count-visible.count,
             "delivery":c.properties.contains(.notify) && c.properties.contains(.indicate) ? "notify_or_indicate" : (c.properties.contains(.notify) ? "notify" : "indicate"),
-            "before":output(before),"after":output(decoded ?? before),"updated_dashboard":decoded != nil
+            "before":output(before),"after":output(decoded ?? before),"updated_dashboard":decoded != nil,
+            "event":isEmergencyReply ? "emergency_reply" : (decoded == nil ? "notification" : "status"),
+            "output_state":decoded?.outputState ?? ""
         ]
         do {
             var line = try JSONSerialization.data(withJSONObject:row,options:[.sortedKeys])
@@ -1887,5 +2257,147 @@ final class PassiveCapture {
             current = nil
         }
         return decoded
+    }
+}
+
+import CryptoKit
+import CommonCrypto
+
+// A1722, normal P-256 negotiation. Session secrets stay in memory.
+final class SolixSession {
+    static let suffix = "-0302-41C5-B46E-CF057C562025"
+    static let service = "8C850001" + suffix
+    static let tx = "8C850002" + suffix
+    static let rx = "8C850003" + suffix
+    enum Failure: Error { case frame, pairing, unsupported }
+    private let key = P256.KeyAgreement.PrivateKey()
+    private var secret = [UInt8]()
+    private var buffer = [UInt8]()
+    private var fragments = [Int:(Int,Int,[UInt8])]()
+    private(set) var step = 1
+    private(set) var reading:StationReading?
+    var ready:Bool { step == 0 }
+    private let client:[UInt8]
+    init() {
+        let defaults = UserDefaults.standard
+        let id = defaults.string(forKey:"station.client") ?? UUID().uuidString.lowercased()
+        defaults.set(id,forKey:"station.client")
+        client = Array(id.utf8)
+    }
+    private func crypt(_ bytes:[UInt8], _ decrypt:Bool) throws -> [UInt8] {
+        guard secret.count == 32 else { throw Failure.pairing }
+        let k = Array(secret.prefix(16)), iv = Array(secret.suffix(16))
+        var out = [UInt8](repeating:0,count:bytes.count+16), n = 0
+        let size = out.count
+        let result = CCCrypt(CCOperation(decrypt ? kCCDecrypt : kCCEncrypt), CCAlgorithm(kCCAlgorithmAES),
+            CCOptions(kCCOptionPKCS7Padding), k,16,iv,bytes,bytes.count,&out,size,&n)
+        guard result == kCCSuccess else { throw Failure.pairing }
+        return Array(out.prefix(n))
+    }
+    static func frame(_ channel:UInt8,_ cmd:Int,_ payload:[UInt8]) -> Data {
+        let n = payload.count + 10
+        var b:[UInt8] = [255,9,UInt8(truncatingIfNeeded:n),UInt8(n>>8),3,0,channel,UInt8(cmd>>8),UInt8(cmd&255)]
+        b += payload
+        b.append(b.reduce(0,^))
+        return Data(b)
+    }
+    private func le(_ n:Int) -> [UInt8] { (0..<4).map { UInt8(truncatingIfNeeded:n >> ($0*8)) } }
+    private var stamp:[UInt8] { le(Int(Date().timeIntervalSince1970)) }
+    private func tag(_ id:UInt8,_ value:[UInt8]) -> [UInt8] { [id,UInt8(value.count)] + value }
+    func opening() throws -> Data {
+        var v = tag(161,stamp) + tag(162,client)
+        switch step {
+        case 1,41: break
+        case 3,5:
+            v += [163,1,32,164,2,0,240]
+            if step == 5 { v += [165,1,64] }
+        case 33: v = tag(161,Array(key.publicKey.x963Representation.dropFirst()))
+        case 34:
+            let west = -TimeZone.current.secondsFromGMT()
+            v += tag(163,le(west))
+            v += tag(165,Array("UTC\(west/3600)".utf8))
+        default: throw Failure.frame
+        }
+        return Self.frame(1,step | (secret.isEmpty ? 0 : 0x4000),secret.isEmpty ? v : try crypt(v,false))
+    }
+    func command(_ op:Int = 64,_ value:Int? = nil) throws -> Data {
+        guard ready else { throw Failure.pairing }
+        var v:[UInt8] = [161,1,33]
+        if op == 70, let value, [20,30,60,300,1800].contains(value) {
+            v += [162,3,2,UInt8(value&255),UInt8(value>>8)]
+        } else if let value {
+            guard (op == 76 && (1...3).contains(value)) || ([74,75,82].contains(op) && (0...1).contains(value)) || (op == 79 && (0...4).contains(value)) else { throw Failure.frame }
+            v += [162,2,1,UInt8(value)]
+        } else if op != 64 { throw Failure.frame }
+        v += tag(254,[3]+stamp)
+        return Self.frame(15,0x4000|op,try crypt(v,false))
+    }
+    func receive(_ data:Data) throws -> [Data] {
+        buffer += data
+        var replies:[Data] = []
+        while buffer.count >= 4 {
+            let n = Int(buffer[2])+256*Int(buffer[3])
+            guard buffer.starts(with:[255,9]), (10...4096).contains(n) else { throw Failure.frame }
+            if buffer.count < n { break }
+            let b = Array(buffer.prefix(n))
+            buffer.removeFirst(n)
+            guard b.reduce(0,^) == 0, b[4] == 3 else { throw Failure.frame }
+            let ch = Int(b[6]), op = Int(b[7]&7)*256+Int(b[8])
+            guard (ch == 1 && op == step && !ready && b[7]&8 != 0) ||
+                  ((ch == 15 || ch == 17) && ready && (op == 64 || op == 768)) else { continue }
+            var v = Array(b[9..<(n-1)])
+            if b[7]&128 != 0 {
+                guard let marker = v.first else { throw Failure.frame }
+                let index = Int(marker>>4), total = Int(marker&15), id = ch*2048+op
+                if index == 1 { fragments[id] = (0,total,[]) }
+                guard var f = fragments[id], index == f.0+1, total == f.1, index <= total else { throw Failure.frame }
+                f.0 = index
+                f.2 += v.dropFirst()
+                fragments[id] = f
+                if index < total { continue }
+                v = f.2
+                fragments[id] = nil
+            }
+            if b[7]&64 != 0 { v = try crypt(v,true) }
+            else if !secret.isEmpty { throw Failure.pairing }
+            if let first = v.first, first < 161 {
+                guard first == 0 else { throw Failure.pairing }
+                v.removeFirst()
+            }
+            var fields = [Int:[UInt8]](), i = 0
+            while i < v.count {
+                guard i+2 <= v.count else { throw Failure.frame }
+                let end = i+2+Int(v[i+1])
+                guard end <= v.count else { throw Failure.frame }
+                fields[Int(v[i])] = Array(v[(i+2)..<end])
+                i = end
+            }
+            if ch == 15 || ch == 17 {
+                if let sample = StationReading(fields) { reading = sample }
+                continue
+            }
+            switch op {
+            case 1: step = 3
+            case 3:
+                guard let mask = fields[163]?.first, mask & 0x44 != 0, fields[165] != nil else { throw Failure.unsupported }
+                step = 41
+            case 41: step = 5
+            case 5: step = 33
+            case 33:
+                guard let point = fields[161], point.count == 64 else { throw Failure.pairing }
+                let peer = try P256.KeyAgreement.PublicKey(x963Representation:Data([4]+point))
+                secret = try key.sharedSecretFromKeyAgreement(with:peer).withUnsafeBytes { Array($0) }
+                step = 34
+            case 34: step = 0
+            default: throw Failure.unsupported
+            }
+            replies.append(try ready ? command() : opening())
+            // A1722 may leave the clock update unanswered.
+            if step == 34 {
+                step = 0
+                replies.append(try command())
+            }
+        }
+        return replies
     }
 }

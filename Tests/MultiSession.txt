@@ -74,6 +74,19 @@ assert(hub.central.connected.count == 3)
 print("Concurrent Elite, JBD and Redodo PASS")
 let controller = truck.0.delegate!
 let packID = truck.0.identifier
+let savedStamp = controller.sample!.date
+controller.request()
+deliver(corrupted,to:truck)
+assert(controller.auto && !controller.waiting && controller.sample?.date == savedStamp)
+controller.request()
+deliver(live.prefix(38),to:truck)
+assert(controller.waiting)
+deliver(live.dropFirst(38),to:truck)
+assert(!controller.waiting && controller.status == "Reading received")
+let preWake = truck.0.writes.count
+controller.wakeOutput(packID)
+assert(truck.0.writes.count == preWake)
+print("Malformed status retained last sample and recovered on split status PASS")
 let n = truck.0.writes.count
 controller.changeDischarge(packID,to:false)
 assert(truck.0.writes.count == n)
@@ -122,12 +135,29 @@ for (discharge,reserve,expected) in [(128,97,"Cutoff"),(0,225,"Recovery"),(0,65,
     frame.append(frame.reduce(UInt8(0),&+))
     controller.sample = PackSample(frame)
     assert(controller.sample?.outputState == expected)
-    assert(!controller.canSwitch(packID))
+    assert(!controller.canSwitch(packID,reserve:false,target:true))
     let before = truck.0.writes.count
-    controller.changeDischarge(packID,to:discharge != 0)
+    controller.changeDischarge(packID,to:true)
     assert(before == truck.0.writes.count)
 }
-print("Cutoff, recovery and unknown state lockouts PASS")
+print("Ordinary discharge enable lockouts PASS")
+for pct in [0,1,24,25,26,100] {
+    for reserve in [1,33,225] {
+        var low = Data(live.dropLast())
+        low[90] = UInt8(pct)
+        low[48] = 200
+        low[70] = UInt8(reserve)
+        low.append(low.reduce(UInt8(0),&+))
+        controller.sample = PackSample(low)
+        assert(controller.canSwitch(packID,reserve:true,target:reserve == 1))
+        assert(controller.canSwitch(packID,reserve:false,target:false))
+        assert(!controller.canSwitch(packID,reserve:false,target:true))
+        controller.sample = PackSample(low,date:Date().addingTimeInterval(-11))
+        assert(!controller.canSwitch(packID,reserve:true,target:reserve == 1))
+        assert(!controller.canSwitch(packID,reserve:false,target:false))
+    }
+}
+print("Reserve both directions and discharge off at 0–100%, loaded, recovery and stale checks PASS")
 func eventFrame(_ output:Int,_ flag:Int,_ reserve:Int) -> Data {
     var bytes = Data(live.dropLast())
     bytes[68] = UInt8(flag)
@@ -137,6 +167,57 @@ func eventFrame(_ output:Int,_ flag:Int,_ reserve:Int) -> Data {
     bytes.append(bytes.reduce(UInt8(0),&+))
     return bytes
 }
+assert(PackSample(eventFrame(13100,128,225))!.dischargeEnabled == false)
+assert(PackSample(eventFrame(580,0,225))!.dischargeEnabled == true)
+assert(PackSample(eventFrame(3100,128,97))!.indicators[2].value == "Cutoff")
+for (bit,label) in [(128,"Overcurrent?"),(1024,"Too cold?"),(512,"Too hot?"),(16384,"Short circuit?")] {
+    var bytes = Data(live.dropLast())
+    bytes[76] = UInt8(bit & 255)
+    bytes[77] = UInt8(bit >> 8)
+    bytes.append(bytes.reduce(UInt8(0),&+))
+    let indicators = PackSample(bytes)!.indicators
+    assert(indicators[2].value == label && indicators[2].attention)
+    assert(indicators[1].value != "Healthy" && indicators[3].value == "Unknown")
+}
+print("Redodo indicator candidates PASS")
+for outputMV in [0,580,1999,2000,3100,11069,13100,14600,18000] {
+    for status in [1,33,225] {
+        controller.sample = PackSample(eventFrame(outputMV,128,status))
+        assert(controller.canSwitch(packID,reserve:false,target:true))
+    }
+    controller.sample = PackSample(eventFrame(outputMV,128,97))
+    assert(!controller.canSwitch(packID,reserve:false,target:true))
+}
+print("Wake eligibility independent of output voltage for manual off PASS")
+let residual = eventFrame(3100,128,225)
+controller.sample = PackSample(residual,date:Date().addingTimeInterval(-11))
+assert(!controller.canSwitch(packID,reserve:false,target:true))
+controller.sample = PackSample(residual)
+assert(!controller.canRecover(packID))
+assert(controller.canSwitch(packID,reserve:false,target:true))
+controller.wakeOutput(packID)
+assert(truck.0.writes.last == Data([0,0,4,1,12,85,170,16]))
+deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
+deliver(eventFrame(13180,0,225),to:truck)
+assert(controller.controlMessage?.contains("enabled") == true)
+assert(controller.logs[packID]?.last?.outputVolts == 13.18)
+assert(truck.0.writes.last == Data([0,0,4,1,0x16,85,170,0x1a]))
+func refreshReply(_ code:UInt8,_ length:Int) -> Data {
+    var data = Data([0,0,UInt8(length-4),1,code,85,170,0])
+    data.append(Data(count:length-9))
+    data.append(data.reduce(UInt8(0),&+))
+    return data
+}
+let refreshCount = truck.0.writes.count
+controller.request()
+assert(truck.0.writes.count == refreshCount)
+deliver(refreshReply(0x96,89),to:truck)
+assert(truck.0.writes.last == Data([0,0,4,1,0x71,85,170,0x75]))
+deliver(refreshReply(0xf1,81),to:truck)
+deliver(refreshReply(0x96,89),to:truck)
+assert(truck.0.writes.count == refreshCount+1)
+print("Wake post-confirmation queries PASS")
+print("Manual discharge on with persistent recovery flag PASS")
 controller.sample = PackSample(eventFrame(580,128,97))
 let cutoff = controller.sample!
 assert(cutoff.hasFreshCutoff(at:cutoff.date))
@@ -153,16 +234,38 @@ assert(!cutoff.hasFreshCutoff(at:cutoff.date.addingTimeInterval(11)))
 assert(!PackSample(eventFrame(580,128,33))!.hasFreshCutoff(at:Date()))
 assert(!PackSample(eventFrame(580,0,33))!.hasFreshCutoff(at:Date()))
 print("Fresh BMS cutoff required, stale reading and voltage-only false positives rejected PASS")
+assert(!PackSample(eventFrame(2000,128,97))!.recoveryCandidate)
+assert(PackSample(eventFrame(1999,128,97))!.recoveryCandidate)
+assert(!PackSample(eventFrame(580,128,33))!.recoveryCandidate)
+assert(!PackSample(eventFrame(580,128,97),date:Date().addingTimeInterval(-11))!.recoveryCandidate)
+for index in [76,80,48] {
+    var bad = Data(eventFrame(580,128,97).dropLast())
+    bad[index] = 1
+    bad.append(bad.reduce(UInt8(0),&+))
+    assert(!PackSample(bad)!.recoveryCandidate)
+}
+assert(!controller.canRecover(UUID()))
+let reviewKey = controller.armRecovery(packID)!
+assert(!controller.rechecked(packID,reviewKey))
+deliver(eventFrame(580,128,97),to:truck)
+assert(controller.rechecked(packID,reviewKey))
+let beforeRecovery = truck.0.writes.count
+controller.confirmRecovery(packID,reviewKey)
+controller.confirmRecovery(packID,reviewKey)
+assert(truck.0.writes.count == beforeRecovery + 1)
+assert(truck.0.writes.last == Data([0,0,4,1,24,85,170,28]))
+assert(!controller.canRecover(packID))
+print("Emergency boundary, stale, fault, manual off, wrong pack, reread and single send PASS")
 let countBeforeReply = truck.0.writes.count
 deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
 deliver(Data([0,0,5,1,152,85,170,0,0]),to:truck)
-assert(controller.emergencyEvent == nil && truck.0.writes.count == countBeforeReply)
+assert(controller.emergencyEvent?.contains("awaiting") == true && truck.0.writes.count == countBeforeReply)
 deliver(Data([0,0,5,1,152,85,170,0,157]),to:truck)
 assert(controller.waiting && truck.0.writes.last == Data([0,0,4,1,19,85,170,23]))
 assert(controller.emergencyEvent?.contains("Checking") == true)
 deliver(eventFrame(12520,0,225),to:truck)
 assert(controller.emergencyEvent?.contains("0.58 → 12.52") == true)
-assert(!controller.canSwitch(packID))
+assert(!controller.canSwitch(packID,reserve:false,target:true))
 assert(PackSample(eventFrame(580,128,225))?.ordinaryOutput == false)
 print("Emergency reply recognition, invalid checksum, distinct normal enable, status-only follow-up and recovery PASS")
 do {
@@ -184,6 +287,7 @@ duplicate.service = otherService
 duplicate.isNotifying = false
 otherService.characteristics = [duplicate]
 controller.setCapture(true,item:savedTruck)
+assert(!controller.canRecover(packID))
 assert(controller.capturing && !controller.auto && !controller.available)
 assert(Fleet().sessions[packID]?.capturing == true)
 for s in [service,otherService,service] {
@@ -201,6 +305,15 @@ let split = eventFrame(10800,0,33)
 deliver(split.prefix(40),to:truck)
 deliver(split.suffix(65),to:truck)
 assert(controller.sample?.output == 10.8)
+deliver(eventFrame(580,128,97),to:truck)
+let observedReply = Data([0,0,5,1,152,85,170,0,157])
+deliver(observedReply,to:(truck.0,duplicate))
+assert(controller.emergencyEvent == nil)
+deliver(observedReply,to:truck)
+assert(controller.emergencyEvent?.contains("Checking") == true)
+deliver(eventFrame(12584,0,225),to:truck)
+assert(controller.emergencyEvent?.contains("0.58 → 12.58") == true)
+assert(!controller.canSwitch(packID,reserve:false,target:true))
 assert(truck.0.writes.count == oldWrites && truck.0.reads == oldReads)
 controller.setCapture(false,item:savedTruck)
 assert(!controller.capturing && controller.active == nil)
@@ -208,7 +321,10 @@ let file = controller.captures(packID).first!
 let contents = try String(contentsOf:file,encoding:.utf8)
 assert(!contents.contains(packID.uuidString) && !contents.contains("53 45 52 49"))
 let rows = try contents.split(separator:"\n").map { try JSONSerialization.jsonObject(with:Data($0.utf8)) as! [String:Any] }
-assert(rows.count == 5)
+assert(rows.count == 9)
+assert(rows[7]["event"] as? String == "emergency_reply" && rows[7]["masked_bytes"] as? Int == 9)
+assert(rows[8]["output_state"] as? String == "Recovery")
+print("Passive emergency reply and observed recovery without polling PASS")
 assert(rows.allSatisfy { $0["handle"] is NSNull && $0["schema_version"] as? Int == 1 && $0["direction"] as? String == "battery→app" })
 assert(rows[0]["masked_bytes"] as? Int == 13 && rows[0]["delivery"] as? String == "indicate")
 assert(rows[1]["channel"] as? Int != rows[2]["channel"] as? Int)
@@ -217,6 +333,25 @@ assert(rows[3]["updated_dashboard"] as? Bool == false)
 assert((rows[4]["after"] as? [String:Any])?["output_v"] as? Double == 10.8)
 assert((rows[4]["before"] as? [String:Any])?["output_v"] as? Double == PackSample(live)!.output)
 print("Passive capture JSONL, per-session channel IDs, indication, no writes, privacy and split status PASS")
+}
+do {
+    let record = hub.records.first { $0.id == packID }!
+    let previousWrites = truck.0.writes.count
+    // Model CoreBluetooth retaining the known device after a disconnect.
+    hub.central.connected[packID] = truck.0
+    controller.setRedodoLink(true,for:record)
+    hub.centralManager(hub.central,didConnect:truck.0)
+    let channel = CBService("FFE")
+    controller.peripheral(truck.0,didDiscoverCharacteristicsFor:channel,error:nil)
+    assert(controller.redodoLinked(packID) && controller.auto)
+    controller.setRedodoLink(true,for:record)
+    assert(truck.0.writes.count == previousWrites + 1)
+    assert(truck.0.writes.last == Data([0,0,4,1,19,85,170,23]))
+    controller.setRedodoLink(false,for:record)
+    assert(!controller.auto && !controller.redodoLinked(packID) && controller.manuallyDisconnected)
+    controller.pollIfDue()
+    assert(truck.0.writes.count == previousWrites + 1)
+    print("Redodo manual reconnect, one status request and pause PASS")
 }
 try FileManager.default.removeItem(at:sandboxRoot)
 prefs.removePersistentDomain(forName:"WireBAT-Test-"+sandboxRoot.lastPathComponent)
@@ -229,3 +364,46 @@ assert(tracker.events.isEmpty && tracker.sent == 321 && tracker.received == 1)
 tracker.ingest("2026-12-26T20:28:06.043Z MARK Event")
 assert(tracker.events.count == 1 && tracker.entries.count == 300)
 print("Tracker limits, markers and bad checksum PASS")
+
+// Independent simulated station with its own ephemeral P-256 key.
+let stationTest = SolixSession()
+let greeting = try stationTest.opening()
+assert(greeting.count == 54 && greeting.reduce(0,^) == 0)
+func stationReply(_ op:Int,_ fields:[UInt8]) throws -> [Data] {
+    try stationTest.receive(SolixSession.frame(1,0x800|op,[0]+fields))
+}
+_ = try stationReply(1,[161,1,1])
+_ = try stationReply(3,[163,1,68,165,1,2])
+_ = try stationReply(41,[])
+let clientFrame = try stationReply(5,[])[0]
+let peerKey = P256.KeyAgreement.PrivateKey()
+let mobile = try P256.KeyAgreement.PublicKey(x963Representation:Data([4])+clientFrame.dropFirst(11).dropLast())
+let shared = try peerKey.sharedSecretFromKeyAgreement(with:mobile).withUnsafeBytes { Array($0) }
+let firstRequests = try stationReply(33,[161,64]+peerKey.publicKey.x963Representation.dropFirst())
+assert(firstRequests.count == 2 && stationTest.ready)
+func peerCrypt(_ payload:[UInt8],_ operation:Int) -> [UInt8] {
+    var result = [UInt8](repeating:0,count:256), size = 0
+    let ok = CCCrypt(CCOperation(operation),0,1,Array(shared.prefix(16)),16,Array(shared.suffix(16)),payload,payload.count,&result,256,&size)
+    assert(ok == 0)
+    return Array(result.prefix(size))
+}
+for op in [74,75,79,82,76,70] {
+    let frame = try stationTest.command(op,op == 70 ? 300 : 1)
+    let body = peerCrypt(Array(frame.dropFirst(9).dropLast()),kCCDecrypt)
+    assert(frame[8] == op && body.starts(with:op == 70 ? [161,1,33,162,3,2,44,1] : [161,1,33,162,2,1,1]))
+}
+let encryptedStatus = peerCrypt([0,187,2,1,73,173,3,2,44,1,174,3,2,24,0,183,2,1,1,193,2,1,0,207,2,1,3],kCCEncrypt)
+let firstFragment = SolixSession.frame(15,0xc840,[0x12]+encryptedStatus.prefix(10))
+_ = try stationTest.receive(firstFragment.prefix(5))
+_ = try stationTest.receive(firstFragment.dropFirst(5))
+assert(stationTest.reading == nil)
+_ = try stationTest.receive(SolixSession.frame(15,0xc840,[0x22]+encryptedStatus.dropFirst(10)))
+let sample27 = stationTest.reading!
+assert(sample27.percent == 73 && sample27.values[173] == 300 && sample27.values[174] == 24 && sample27.values[207] == 3)
+let stationLog = BatteryLog(root:sandboxRoot.appendingPathComponent("solix"))
+let sid = UUID()
+try stationLog.append(BatteryPoint(date:sample27.date,percent:73,volts:0,amps:0,station:sample27),for:sid)
+let loaded27 = try stationLog.load(sid)
+assert(loaded27.first?.station?.values[173] == 300)
+assert((try? stationTest.command(70,23)) == nil)
+print("C300 session, six controls, fragmented telemetry and per-port history PASS")

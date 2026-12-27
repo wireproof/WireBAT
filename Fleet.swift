@@ -1,3 +1,4 @@
+import WidgetKit
 import SwiftUI
 import CoreBluetooth
 
@@ -10,6 +11,7 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
         didSet {
             UserDefaults.standard.set(try? JSONEncoder().encode(records),forKey:"packs")
             scanner?.objectWillChange.send()
+            publishWidgets(force:true)
         }
     }
     private(set) var sessions: [UUID:Radio] = [:]
@@ -34,8 +36,42 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
             (self.selected ?? self.scanner!).syncWatch()
         }
         watch.start()
+        publishWidgets(force:true)
+    }
+    private var lastWidgetUpdate = Date.distantPast
+    private var lastWidgetRequest = Date.distantPast
+    func publishWidgets(force:Bool = false) {
+        #if os(iOS)
+        let now = Date()
+        guard force || now.timeIntervalSince(lastWidgetUpdate) >= 30 else { return }
+        let celsius = UserDefaults.standard.bool(forKey:"useCelsius")
+        let selectedID = UUID(uuidString:page) ?? UserDefaults.standard.string(forKey:"selectedPack").flatMap(UUID.init(uuidString:))
+        let ordered = records.filter { $0.id == selectedID } + records.filter { $0.id != selectedID }
+        let packs = ordered.prefix(4).map { item -> WidgetPack in
+            let point = sessions[item.id]?.logs[item.id]?.last
+            let station = item.brand == .anker
+            var watts = point?.watts
+            if station {
+                watts = nil
+                if let values = point?.station?.values, let input = values[173], let output = values[174] {
+                    watts = Double(input-output)
+                }
+            }
+            return WidgetPack(name:item.name,date:point?.date,percent:point?.percent,
+                volts:station ? nil : point?.volts,watts:watts,cell:point?.temperature(celsius:celsius),
+                board:point?.temperature(celsius:celsius,second:true),celsius:celsius,
+                station:station,redodo:item.brand == .redodo)
+        }
+        guard WidgetData.save(packs) else { return }
+        lastWidgetUpdate = now
+        if force || now.timeIntervalSince(lastWidgetRequest) >= 900 {
+            WidgetCenter.shared.reloadTimelines(ofKind:WidgetData.kind)
+            lastWidgetRequest = now
+        }
+        #endif
     }
     func selectPage() {
+        publishWidgets(force:true)
         guard let session = selected, let item = records.first(where: { $0.id.uuidString == page }) else {
             scanner.syncWatch()
             return

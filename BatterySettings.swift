@@ -22,12 +22,19 @@ struct BatterySettings: View {
                             if v.count > 40 { name = String(v.prefix(40)) }
                         }
                 } header: { Text("Battery name") } footer: { Text("Saved on this iPhone · Up to 40 characters") }
+                ReadingSettings(id:item.id,points:radio.logs[item.id] ?? []).id(item.id)
                 Section("Display") {
                     Picker("Temperature",selection:$celsius) {
                         Text("Fahrenheit °F").tag(false)
                         Text("Celsius °C").tag(true)
                     }.pickerStyle(.segmented)
                 }
+                if item.brand == .anker {
+                    Section("SOLIX C300 AC") {
+                        LabeledContent("AC recharging power",value:"Anker app")
+                        Text("Use Anker for charging limits and device timeout. Screen controls are on the dashboard.").font(.caption)
+                    }
+                } else {
                 Section {
                     HStack {
                         Text("Continuous limit")
@@ -44,6 +51,7 @@ struct BatterySettings: View {
                     }
                 } header: { Text("Current chart") } footer: {
                     Text("Manual scale for this pack. Defaults to 100 A. Use the continuous BMS rating. Cranking ratings are short bursts. This setting only changes the chart.")
+                }
                 }
                 if item.brand == .elite {
                     Section {
@@ -68,7 +76,7 @@ struct BatterySettings: View {
                         LabeledContent("Recording",value:radio.auto ? "5 s target" : "Off")
                     }
                     if let point = radio.logs[item.id]?.last {
-                        LabeledContent("Last reading",value:point.date.formatted(date:.numeric,time:.standard))
+                        LabeledContent("Timestamp",value:point.date.formatted(date:.numeric,time:.standard))
                     }
                     VStack(alignment:.leading,spacing:5) {
                         Text("Peripheral ID")
@@ -109,5 +117,49 @@ struct BatterySettings: View {
              rating = ah > 0 ? String(ah) : "" }
          .onDisappear { if name != item.name { radio.rename(item,name) } }
          .presentationDragIndicator(.visible)
+    }
+}
+
+private struct ReadingSettings: View {
+    let points:[BatteryPoint]
+    @AppStorage private var threshold:Int
+
+    init(id:UUID,points:[BatteryPoint]) {
+        self.points = points
+        _threshold = AppStorage(wrappedValue:25,"warning." + id.uuidString)
+    }
+
+    var body:some View {
+        Section {
+            LabeledContent {
+                Text("\(threshold)%").monospacedDigit().foregroundStyle(lime)
+            } label: {
+                Label("Low battery warning",systemImage:"bell.badge")
+            }
+            Slider(value:Binding(get:{Double(threshold)},set:{threshold = Int($0.rounded())}),in:1...99,step:1)
+                .tint(lime).accessibilityLabel("Low battery warning").accessibilityValue("\(threshold) percent")
+        } footer: {
+            Text("Shows a warning on this battery’s dashboard. The battery cutoff stays unchanged.")
+        }
+        Section {
+            DisclosureGroup("Recent readings") {
+                if points.isEmpty { Text("No saved readings").foregroundStyle(.secondary) }
+                ForEach(Array(points.suffix(30).reversed())) { point in
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(point.date.formatted(date:.abbreviated,time:.standard)).foregroundStyle(.secondary)
+                        Text(summary(point))
+                    }.font(.caption.monospacedDigit())
+                }
+            }
+        }
+    }
+
+    private func summary(_ point:BatteryPoint) -> String {
+        if let station = point.station {
+            let input = station.values[173].map(String.init) ?? "—"
+            let output = station.values[174].map(String.init) ?? "—"
+            return "\(point.percent)% · In \(input) W · Out \(output) W"
+        }
+        return String(format:"%d%% · %.2f V · %.2f A",point.percent,point.volts,point.amps)
     }
 }

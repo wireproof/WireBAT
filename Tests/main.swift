@@ -76,6 +76,26 @@ for percent in [0, 50, 100] {
     let test = PackSample(packet)!
     assert(test.estimatedRemaining == Double(percent) * 1.01)
 }
+func timedPack(_ milliamps:Int, _ reserve:Bool = false, _ off:Bool = false) -> Dashboard {
+    var bytes = Data(live.dropLast())
+    bytes[68] = off ? 128 : 0
+    bytes[70] = reserve ? 33 : 1
+    bytes[90] = 75
+    bytes[64] = 16
+    bytes[65] = 39
+    for j in 0..<4 { bytes[48+j] = UInt8(truncatingIfNeeded:milliamps >> (8*j)) }
+    bytes.append(bytes.reduce(UInt8(0),&+))
+    return Dashboard(PackSample(bytes)!)
+}
+let lowLoad = timedPack(-1000)
+assert(lowLoad.dialTime(at:lowLoad.date)?.duration == "≈3d 3h 00m")
+assert(lowLoad.dialTime(at:lowLoad.date.addingTimeInterval(11)) == nil)
+assert(timedPack(-10000).dialTime(at:Date())?.duration == "≈7h 30m")
+assert(timedPack(-10000,true).dialTime(at:Date())?.duration == "≈5h 00m")
+assert(timedPack(10000).dialTime(at:Date())?.duration == "≈2h 30m")
+assert(timedPack(-1000,false,true).dialTime(at:Date()) == nil)
+assert(Dashboard(garage).dialTime(at:Date()) == nil)
+print("Gauge runtime, reserve, charging, stale and off states PASS")
 print("Redodo 101 Ah capacity PASS")
 assert(PackSample(live.prefix(104)) == nil)
 var corrupted = live
@@ -88,9 +108,9 @@ assert(restored.estimatedRemaining == 99.99)
 assert(restored.health == 101 && restored.percent == 99 && restored.cells == garage.cells)
 print("Saved Redodo snapshot PASS")
 
-assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Temp"])
-assert(garage.indicators[0].value == "Balanced" && garage.indicators[2].value == "Normal")
-assert(garage.indicators[3].value == "Normal")
+assert(garage.indicators.map(\.name) == ["Balance","Cells","BMS","Self-heating"])
+assert(garage.indicators[0].value == "Balanced" && garage.indicators[2].value == "Normal" && garage.indicators[1].value == "Healthy")
+assert(garage.indicators[3].value == "Normal temp")
 func changedFlag(_ offset: Int) -> PackSample {
     var bytes = Data(live.dropLast())
     bytes[offset] &+= 1

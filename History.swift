@@ -3,8 +3,50 @@ import Foundation
 struct BatteryPoint: Codable, Identifiable {
     let date: Date
     let percent: Int
-    let volts, amps: Double
+    var volts: Double
+    let amps: Double
+    var outputVolts: Double? = nil
     var background: Bool? = nil
+    var station: StationReading? = nil
+    var batteryC: Double? = nil
+    var secondC: Double? = nil
+    func temperature(celsius: Bool, second: Bool = false) -> Double? {
+        let raw = second ? secondC : (batteryC ?? station?.values[185].map(Double.init))
+        guard let c = raw, c.isFinite else { return nil }
+        return celsius ? c : c * 1.8 + 32
+    }
+    struct Stats: Codable {
+        var low, high, sum:Double
+        var count:Int
+        var average:Double { sum / Double(count) }
+        mutating func merge(_ other:Stats) {
+            low = min(low,other.low); high = max(high,other.high)
+            sum += other.sum; count += other.count
+        }
+    }
+    var statistics:[String:Stats]? = nil
+    static func stats(_ rows:[BatteryPoint]) -> [String:Stats] {
+        var result = [String:Stats]()
+        func add(_ key:String,_ value:Double?) {
+            guard let v = value, v.isFinite else { return }
+            let entry = Stats(low:v,high:v,sum:v,count:1)
+            if result[key] == nil { result[key] = entry } else { result[key]?.merge(entry) }
+        }
+        for row in rows {
+            if let saved = row.statistics {
+                for (k,v) in saved {
+                    if result[k] == nil { result[k] = v } else { result[k]?.merge(v) }
+                }
+            } else if let station = row.station {
+                for (k,v) in station.values { add(String(k),Double(v)) }
+            } else {
+                add("Charge",Double(row.percent)); add("Volts",row.volts); add("Output",row.outputVolts)
+                add("Amps",row.amps); add("Watts",row.watts)
+                add("Cell",row.batteryC); add("BMS",row.secondC)
+            }
+        }
+        return result
+    }
     struct Hour: Codable {
         let first:Date
         let firstAmps, firstWatts, maxVolts, peakAmps, peakWatts:Double
@@ -15,6 +57,7 @@ struct BatteryPoint: Codable, Identifiable {
     static func summarize(_ rows:[BatteryPoint]) -> BatteryPoint? {
         guard let first = rows.first, var end = rows.last else { return nil }
         let totals = charging(rows)
+        end.statistics = stats(rows)
         end.hourSummary = Hour(first:first.date,firstAmps:first.amps,firstWatts:first.watts,
             maxVolts:rows.map(\.volts).max() ?? first.volts,
             peakAmps:rows.map { abs($0.amps) }.max() ?? 0,
@@ -150,5 +193,26 @@ enum LiFeScale {
     static func bounds(series:Int, low:Double, high:Double) -> ClosedRange<Double>? {
         guard (1...32).contains(series) else { return nil }
         return min(2.5*Double(series),low)...max(3.65*Double(series),high)
+    }
+}
+
+struct StationReading: Codable {
+    let date: Date
+    let percent: Int
+    let values: [Int:Int]
+    static let ports = [0xad,0xae,0xa5,0xa6,0xab,0xac,0xa7,0xa8,0xa9,0xaa]
+    static let labels = ["Total input","Total output","AC input","AC output","Car output","Solar input","USB-C1","USB-C2","USB-C3","USB-A"]
+    init?(_ fields:[Int:[UInt8]]) {
+        var map = [Int:Int]()
+        for key in Self.ports + [0xbb,0xb7,0xc1,0xcf,0xb9,0xb1,0xbd,0xbe,0xbf,0xc0] {
+            guard let raw = fields[key], (2...5).contains(raw.count) else { continue }
+            let n = raw.dropFirst().reversed().reduce(0) { $0 * 256 + Int($1) }
+            if Self.ports.contains(key) && n > 5000 { continue }
+            map[key] = key == 0xb9 ? Int(Int8(truncatingIfNeeded:n)) : n
+        }
+        guard let soc = map[0xbb], soc <= 100, map[0xad] != nil, map[0xae] != nil else { return nil }
+        percent = soc
+        date = Date()
+        values = map
     }
 }

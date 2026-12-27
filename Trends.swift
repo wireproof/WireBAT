@@ -2,15 +2,16 @@ import SwiftUI
 import Charts
 
 private enum Metric: String, CaseIterable {
-    case charge = "Charge", volts = "Volts", amps = "Amps", watts = "Watts"
+    case charge = "Charge", volts = "Volts", amps = "Amps", watts = "Watts", temperature = "Temp"
     var tint: Color {
-        switch self { case .charge: lime; case .volts: .cyan; case .amps: startOrange; case .watts: .purple }
+        switch self { case .charge: lime; case .volts: .cyan; case .amps: startOrange; case .watts: .purple; case .temperature: .pink }
     }
     func value(_ p: BatteryPoint) -> Double {
-        switch self { case .charge: Double(p.percent); case .volts: p.volts; case .amps: p.amps; case .watts: p.watts }
+        switch self { case .charge: Double(p.percent); case .volts: p.volts; case .amps: p.amps; case .watts: p.watts; case .temperature: p.temperature(celsius:true) ?? .nan }
     }
-    func label(_ p: BatteryPoint) -> String {
+    func label(_ p: BatteryPoint,celsius:Bool) -> String {
         switch self {
+        case .temperature: p.temperature(celsius:celsius).map { String(format:"%.1f", $0) + (celsius ? " °C" : " °F") } ?? "—"
         case .charge: "\(p.percent)%"
         case .volts: String(format:"%.2f V",p.volts)
         case .amps: String(format:"%+.2f A",p.amps)
@@ -25,18 +26,55 @@ private struct PlotPoint: Identifiable {
     var id: Date { point.date }
 }
 
+private struct HistorySummary:View {
+    let rows:[BatteryPoint]
+    let keys:[String]
+    let labels:[String]
+    let unit:String
+    var body:some View {
+        let stats = BatteryPoint.stats(rows)
+        Grid(horizontalSpacing:7,verticalSpacing:5) {
+            GridRow {
+                Text("")
+                ForEach(["Min","Max","Avg"],id:\.self) { Text($0).foregroundStyle(.secondary) }
+            }
+            ForEach(keys.indices,id:\.self) { i in
+                if let values = stats[keys[i]] {
+                    GridRow {
+                        Text(labels[i]+" "+unit).foregroundStyle(i == 0 ? Color.cyan : startOrange)
+                        Text(format(values.low))
+                        Text(format(values.high))
+                        Text(format(values.average))
+                    }
+                }
+            }
+        }.font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
+    }
+    func format(_ v:Double) -> String {
+        String(format:unit == "V" ? "%.3f" : unit == "A" ? "%.2f" : "%.1f",unit == "°F" ? v*1.8+32 : v)
+    }
+}
+
 struct Trends: View {
+    let redodo:Bool
+    @AppStorage("temperatureOverlay") private var overlay = false
     let seriesCount: Int
     let ampLimit: Double
     let points: [BatteryPoint]
     let saveError: Bool
+    @AppStorage("useCelsius") private var celsius = false
     @State private var metric = Metric.charge
     @State private var duration = 900
     @State private var cursor: Date?
-    private func plot(_ rows: [BatteryPoint]) -> [PlotPoint] {
+    private func plot(_ rows: [BatteryPoint], output:Bool = false) -> [PlotPoint] {
         var segment = 0
         var data = [PlotPoint]()
-        for p in rows {
+        for var p in rows {
+            if output {
+                guard let v = p.outputVolts else { segment += 1; continue }
+                p.volts = v
+            }
+            if metric == .temperature && p.temperature(celsius:true) == nil { segment += 1; continue }
             if let last = data.last, (p.hourSummary?.first ?? p.date).timeIntervalSince(last.point.date) > BatteryPoint.maxGap { segment += 1 }
             data.append(PlotPoint(point:p,segment:segment))
         }
@@ -77,13 +115,39 @@ struct Trends: View {
             if let latest = points.last {
                 let cutoff = BatteryLog.cutoff(latest.date,range:duration)
                 let rows = points.filter { $0.date >= cutoff }
-                let selected = cursor.flatMap { t in rows.min { abs($0.date.timeIntervalSince(t)) < abs($1.date.timeIntervalSince(t)) } } ?? latest
+                let samples = metric == .temperature ? rows.filter { $0.temperature(celsius:true) != nil || $0.temperature(celsius:true,second:true) != nil } : rows
+                if let last = samples.last {
+                let selected = cursor.flatMap { t in samples.min { abs($0.date.timeIntervalSince(t)) < abs($1.date.timeIntervalSince(t)) } } ?? last
+                if metric == .temperature {
+                    temperaturePanel(rows,selected)
+                } else if metric == .volts && redodo {
+                    HStack {
+                        Text(String(format:"Pack %.3f V",selected.volts)).foregroundStyle(Color.cyan)
+                        Spacer()
+                        Text(selected.outputVolts.map { String(format:"Output %.3f V",$0) } ?? "Output —").foregroundStyle(startOrange)
+                    }.font(.subheadline.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                    HStack {
+                        Text(selected.date.formatted(date:.abbreviated,time:.standard))
+                        Spacer()
+                        if let out = selected.outputVolts { Text(String(format:"Δ %+.3f V",selected.volts-out)) }
+                    }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    graph(rows,selected)
+                    Text("Solid pack · Dashed output · Δ is pack minus output").font(.caption2).foregroundStyle(.secondary)
+                } else {
                 HStack(alignment:.firstTextBaseline) {
-                    Text(metric.label(selected)).font(.title2.bold()).foregroundStyle(metric.tint)
+                    Text(metric.label(selected,celsius:celsius)).font(.title2.bold()).foregroundStyle(metric.tint)
                     Spacer()
                     Text(selected.date.formatted(date:.abbreviated,time:.standard)).font(.caption).foregroundStyle(.secondary)
                 }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
                 graph(rows,selected)
+                }
+                if metric == .temperature {
+                    HistorySummary(rows:rows,keys:["Cell","BMS"],labels:redodo ? ["Cell","BMS"] : ["T1","T2"],unit:celsius ? "°C" : "°F")
+                } else if metric == .volts {
+                    HistorySummary(rows:rows,keys:["Volts","Output"],labels:["Pack","Output"],unit:"V")
+                } else {
+                    HistorySummary(rows:rows,keys:[metric.rawValue],labels:[""],unit:metric == .charge ? "%" : metric == .amps ? "A" : "W")
+                }
                 if metric == .amps || metric == .watts {
                     let peak = rows.map { peakValue($0) }.max() ?? 0
                     let limit = scaleLimit(rows)
@@ -95,8 +159,11 @@ struct Trends: View {
                             .font(.caption).foregroundStyle(startOrange)
                     }
                 }
-                if rows.count == 1 {
+                if samples.count == 1 {
                     Text("The line begins with the next reading.").font(.caption).foregroundStyle(.secondary)
+                }
+                } else {
+                    Text("No battery temperature recorded in this range.").font(.caption).foregroundStyle(.secondary)
                 }
                 let totals = BatteryPoint.charging(rows)
                 Divider()
@@ -115,9 +182,8 @@ struct Trends: View {
                 }
                 Text("\(totalCount) readings · \(count) in background")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Text("Range ends at the last reading. Positive is charging. Negative is discharging. Gaps over 15 seconds are excluded.").font(.caption2).foregroundStyle(.secondary)
-            } else { Text("Waiting for a battery reading").foregroundStyle(.secondary) }
-        }.onChange(of:duration) { _,_ in cursor = nil }
+            } else { EmptyView() }
+        }.onChange(of:metric) { _,_ in cursor = nil }.onChange(of:duration) { _,_ in cursor = nil }
     }
     private func peakValue(_ p:BatteryPoint) -> Double {
         guard let h = p.hourSummary else { return abs(metric.value(p)) }
@@ -127,18 +193,21 @@ struct Trends: View {
         metric == .watts ? BatteryPoint.wattScale(rows,amps:ampLimit,series:seriesCount) : ampLimit
     }
     private func graph(_ rows:[BatteryPoint], _ selected:BatteryPoint) -> some View {
-        let values = rows.map(metric.value)
+        let dual = redodo && metric == .volts
+        let outputs = dual ? rows.compactMap { $0.outputVolts } : []
+        let values = rows.map(metric.value).filter { $0.isFinite } + outputs
         let lo = values.min() ?? 0, hi = values.max() ?? 0
-        let pad = max(metric == .charge ? 1 : 0.1,(hi-lo)*0.1)
+        let pad = max(metric == .charge || metric == .temperature ? 1 : 0.1,(hi-lo)*0.1)
         let magnitude = metric == .amps || metric == .watts
         let limit = scaleLimit(rows)
         let unit = metric == .amps ? " A" : " W"
-        let voltage = LiFeScale.bounds(series:seriesCount,low:lo,high:hi)
+        let voltage = metric == .volts ? LiFeScale.bounds(series:seriesCount,low:lo,high:hi) : nil
         let lower = magnitude ? -limit : metric == .charge ? 0.0 : (voltage?.lowerBound ?? lo-pad)
         let upper = metric == .charge ? 100.0 : (magnitude ? limit : (voltage?.upperBound ?? hi+pad))
         let end = rows.last!.date
         let start = min(rows.first!.date,end.addingTimeInterval(-30))
         let data = plot(rows)
+        let terminal = dual ? plot(rows,output:true) : []
         return Chart {
             if magnitude {
                 RuleMark(y:.value("Zero",0.0)).foregroundStyle(.secondary.opacity(0.65))
@@ -151,6 +220,16 @@ struct Trends: View {
                 } else if data.count < 100 || d.point.hourSummary != nil {
                     PointMark(x:.value("Time",d.id),y:.value(metric.rawValue,max(lower,min(upper,metric.value(d.point))))).symbolSize(8).foregroundStyle(metric.tint)
                 }
+            }
+            ForEach(terminal) { d in
+                LineMark(x:.value("Time",d.id),y:.value("Output",d.point.volts),series:.value("Session",-1-d.segment))
+                    .foregroundStyle(startOrange).lineStyle(StrokeStyle(lineWidth:2,dash:[6,4]))
+                if terminal.count < 100 || d.point.hourSummary != nil {
+                    PointMark(x:.value("Time",d.id),y:.value("Output",d.point.volts)).symbolSize(8).foregroundStyle(startOrange)
+                }
+            }
+            if dual, let out = selected.outputVolts {
+                PointMark(x:.value("Time",selected.date),y:.value("Output",out)).foregroundStyle(startOrange).symbolSize(80)
             }
             RuleMark(x:.value("Reading",selected.date)).foregroundStyle(.secondary.opacity(0.5))
             PointMark(x:.value("Time",selected.date),y:.value(metric.rawValue,max(lower,min(upper,metric.value(selected))))).foregroundStyle(metric.tint).symbolSize(42)
@@ -173,6 +252,8 @@ struct Trends: View {
                          if let n = value.as(Double.self) { Text("\(Int(n))%") }
                      }
                  }
+             } else if dual && lower < 9.9 {
+                 AxisMarks(values:.automatic(desiredCount:5))
              } else if let voltage {
                  AxisMarks(values: [voltage.lowerBound, 3.0*Double(seriesCount), 3.2*Double(seriesCount), 3.4*Double(seriesCount), voltage.upperBound]) { value in
                      AxisGridLine()
@@ -184,5 +265,303 @@ struct Trends: View {
              } else { AxisMarks(values:.automatic(desiredCount:4)) }
          }
          .chartXSelection(value:$cursor).frame(height:160)
+    }
+}
+
+struct StationPanel: View {
+    @ObservedObject var radio:Radio
+    let id:UUID
+    let celsius:Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var pending:Change?
+    struct Change {
+        let op:Int, value:Int, title:String
+        let expected:Int?
+        let session:ObjectIdentifier
+        let expiry:Date
+    }
+    var latest:StationReading? { radio.station ?? radio.logs[id]?.last?.station }
+    func reading(_ key:Int) -> String {
+        latest?.values[key].map { "\($0) W" } ?? "—"
+    }
+    func stage(_ op:Int,_ value:Int,_ title:String) {
+        pending = Change(op:op,value:value,title:title,expected:radio.station?.values[Radio.stationKey(op)],session:radio.stationSession,expiry:Date().addingTimeInterval(12))
+    }
+    func output(_ op:Int,_ title:String,_ key:Int,_ symbol:String,_ tint:Color) -> some View {
+        let state = latest?.values[Radio.stationKey(op)]
+        let on = state == 1
+        return Button { stage(op,on ? 0 : 1,title + (on ? " off" : " on")) } label: {
+            VStack(spacing:7) {
+                Image(systemName:symbol).font(.title2)
+                Text(title).font(.subheadline.bold())
+                Text(reading(key)).font(.title3.bold()).foregroundStyle(.white)
+                Text(on ? "ON" : state == 0 ? "OFF" : "—").font(.caption.bold())
+            }.frame(maxWidth:.infinity).padding(.vertical,12)
+            .background(tint.opacity(0.09),in:RoundedRectangle(cornerRadius:14))
+            .overlay(RoundedRectangle(cornerRadius:14).stroke(tint.opacity(0.25)))
+        }.tint(tint).disabled(state != 0 && state != 1)
+    }
+    var body:some View {
+        VStack(alignment:.center,spacing:12) {
+            HStack {
+                ChargeDial(percent:latest?.percent,status:"CHARGE")
+                Spacer()
+                if let temp = latest?.values[185] {
+                    Label(celsius ? "\(temp)°C" : "\(Int((Double(temp)*1.8+32).rounded()))°F",systemImage:"thermometer.medium").foregroundStyle(startOrange)
+                }
+            }
+            if let r = latest {
+                Text(r.date.formatted(date:.numeric,time:.standard)).font(.caption.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.secondary)
+            }
+        }.multilineTextAlignment(.center).card()
+        HStack {
+            ForEach([173,174],id:\.self) { k in
+                VStack(alignment:.center,spacing:8) {
+                    Label(k == 173 ? "Total input" : "Total output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
+                    Text(reading(k)).font(.title2.bold().monospacedDigit())
+                }.frame(maxWidth:.infinity,alignment:.center).card()
+            }
+        }
+        TimelineView(.periodic(from:.now,by:1)) { tick in
+            let live = radio.stationReady && phase == .active && (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
+            VStack(alignment:.center,spacing:12) {
+                Text("DEVICE CONTROLS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
+                if let change = pending, change.expiry > tick.date, change.session == radio.stationSession, live {
+                    Text(change.title + "?").font(.headline)
+                    HStack {
+                        Button { pending = nil } label: { Image(systemName:"xmark").frame(maxWidth:.infinity,minHeight:44) }.accessibilityLabel("Cancel")
+                        Button {
+                            guard pending?.expiry == change.expiry, Date() < change.expiry else { return }
+                            pending = nil
+                            radio.setStation(id,op:change.op,value:change.value,expected:change.expected,session:change.session)
+                        } label: { Image(systemName:"checkmark").frame(maxWidth:.infinity,minHeight:44) }.accessibilityLabel("Confirm " + change.title)
+                    }.buttonStyle(.bordered).tint(lime)
+                } else {
+                    Group {
+                        HStack {
+                            output(74,"AC inverter",166,"poweroutlet.type.b",lime)
+                            output(75,"Car DC",171,"car.fill",.cyan)
+                        }
+                        HStack {
+                            Label("Light",systemImage:"lightbulb").font(.subheadline.bold())
+                            Spacer()
+                            Button("SOS") { stage(79,4,"Start SOS flashing") }.tint(startOrange)
+                        }
+                        HStack(spacing:6) {
+                            ForEach(0..<4) { i in
+                                let name = ["Off","Low","Mid","High"][i]
+                                Button { stage(79,i,"Light · " + name) } label: {
+                                    Text(name).font(.subheadline.bold()).frame(maxWidth:.infinity,minHeight:44)
+                                        .background(startOrange.opacity(latest?.values[207] == i ? 0.32 : 0.06),in:RoundedRectangle(cornerRadius:10))
+                                }.tint(startOrange)
+                            }
+                        }
+                        HStack {
+                            Label("Screen",systemImage:"display")
+                            Spacer()
+                            Button("Off") { stage(82,0,"Screen off") }
+                            Button("On") { stage(82,1,"Screen on") }
+                        }.buttonStyle(.bordered).tint(lime)
+                        HStack {
+                            Menu("Screen brightness") {
+                                ForEach(1...3,id:\.self) { i in
+                                    let mode = ["Low","Mid","High"][i-1]
+                                    Button(mode) { stage(76,i,"Screen · " + mode) }
+                                }
+                            }
+                            Spacer()
+                            Menu("Timeout") {
+                                ForEach([20,30,60,300,1800],id:\.self) { i in
+                                    let label = i < 60 ? "\(i) s" : "\(i/60) min"
+                                    Button(label) { stage(70,i,"Screen timeout · " + label) }
+                                }
+                            }
+                        }.font(.subheadline).tint(lime)
+                    }.disabled(!live)
+                }
+                if !radio.stationNotice.isEmpty { Text(radio.stationNotice).font(.caption).foregroundStyle(.secondary) }
+            }.multilineTextAlignment(.center).card()
+        }.onDisappear { pending = nil }.onChange(of:phase) { _,_ in pending = nil }
+        VStack(alignment:.center,spacing:14) {
+            Text("Port status").font(.headline)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:14) {
+                ForEach([6,7,8,9,5,2],id:\.self) { i in
+                    VStack(spacing:5) {
+                        Text(StationReading.labels[i]).font(.caption).foregroundStyle(.secondary)
+                        Text(reading(StationReading.ports[i])).font(.headline.monospacedDigit())
+                    }
+                }
+            }
+        }.multilineTextAlignment(.center).card()
+        StationGraph(celsius:celsius,points:radio.logs[id] ?? []).card()
+        if radio.logErrors.contains(id) { Text("History storage unavailable").foregroundStyle(startOrange) }
+    }
+}
+
+private struct StationGraph:View {
+    let celsius:Bool
+    let points:[BatteryPoint]
+    @State private var duration = 900
+    @State private var key = 187
+    let spans = [900,3600,21600,86400,172800,259200,604800,1209600,1814400,-1,-6,-9,-12]
+    let names = ["15 min","1 h","6 h","24 h","48 h","72 h","7 d","14 d","21 d","1 mo","6 mo","9 mo","12 mo"]
+    struct Entry:Identifiable { let id:Date, value:Int, group:Int }
+    var rows:[Entry] {
+        guard let end = points.last?.date else { return [] }
+        let start = BatteryLog.cutoff(end,range:duration)
+        var result = [Entry](), group = 0
+        for p in points where p.date >= start {
+            guard let r = p.station, let v = r.values[key] else { group += 1; continue }
+            if let last = result.last, p.date.timeIntervalSince(last.id) > (p.hourSummary == nil ? 20 : 3700) { group += 1 }
+            result.append(Entry(id:p.date,value:v,group:group))
+        }
+        let size = max(1,result.count/200)
+        return stride(from:0,to:result.count,by:size).flatMap { i -> [Entry] in
+            let block = result[i..<min(i+size,result.count)]
+            guard let lo = block.min(by:{$0.value < $1.value}), let hi = block.max(by:{$0.value < $1.value}) else { return [] }
+            return lo.id == hi.id ? [lo] : [lo,hi].sorted{$0.id < $1.id}
+        }
+    }
+    var body:some View {
+        let series = rows
+        VStack(alignment:.leading,spacing:8) {
+            HStack {
+                Text("History").font(.headline)
+                Spacer()
+                Picker("Range",selection:$duration) {
+                    ForEach(spans.indices,id:\.self) { i in Text(names[i]).tag(spans[i]) }
+                }.labelsHidden()
+            }
+            Picker("Reading",selection:$key) {
+                Text("Charge (%)").tag(187)
+                Text(celsius ? "Temperature (°C)" : "Temperature (°F)").tag(185)
+                ForEach(StationReading.ports.indices,id:\.self) { i in Text(StationReading.labels[i]+" (W)").tag(StationReading.ports[i]) }
+            }.labelsHidden()
+            if let end = points.last?.date, !series.isEmpty {
+                let cutoff = BatteryLog.cutoff(end,range:duration)
+                HistorySummary(rows:points.filter { $0.date >= cutoff },keys:[String(key)],labels:[""],unit:key == 185 ? (celsius ? "°C" : "°F") : key == 187 ? "%" : "W")
+            }
+            if key == 185 {
+                if let last = series.last {
+                    Text(String(format:"%.1f",celsius ? Double(last.value) : Double(last.value)*1.8+32) + (celsius ? " °C" : " °F")).font(.title2.bold()).foregroundStyle(.pink)
+                    Chart(series) { e in
+                        let n = celsius ? Double(e.value) : Double(e.value)*1.8+32
+                        LineMark(x:.value("Time",e.id),y:.value("Temperature",n),series:.value("Session",e.group))
+                        PointMark(x:.value("Time",e.id),y:.value("Temperature",n)).symbolSize(6)
+                    }.chartYScale(domain:.automatic(includesZero:false)).foregroundStyle(.pink).frame(height:170)
+                } else { Text("No temperature recorded in this range.").foregroundStyle(.secondary) }
+            } else if series.isEmpty { EmptyView() }
+            else {
+                Chart(series) { e in
+                    LineMark(x:.value("Time",e.id),y:.value("Reading",e.value),series:.value("Session",e.group))
+                    PointMark(x:.value("Time",e.id),y:.value("Reading",e.value)).symbolSize(6)
+                }.chartYScale(domain:0...(key == 187 ? 100 : max(10,series.map(\.value).max() ?? 0)))
+                .foregroundStyle(key == 187 ? lime : Color.cyan).frame(height:170)
+            }
+        }.tint(lime)
+    }
+}
+
+private extension Trends {
+    func temperaturePanel(_ rows:[BatteryPoint],_ selected:BatteryPoint) -> some View {
+        let first = plot(rows)
+        let second = plot(rows.map { point in
+            var copy = point
+            copy.batteryC = point.secondC
+            return copy
+        })
+        let dual = redodo || !second.isEmpty
+        let end = rows.last?.date ?? selected.date
+        let start = min(rows.first?.date ?? end,end.addingTimeInterval(-30))
+        let values = (first + second).compactMap { $0.point.temperature(celsius:celsius) }
+        let low = values.min() ?? 0, high = values.max() ?? 0
+        let margin = max(1,(high-low)*0.1)
+        let bounds = floor(low-margin)...ceil(high+margin)
+        return VStack(spacing:12) {
+            if dual {
+                Picker("Temperature charts",selection:$overlay) {
+                    Text("Separate").tag(false)
+                    Text("Overlay").tag(true)
+                }.pickerStyle(.segmented)
+            }
+            Text(selected.date.formatted(date:.abbreviated,time:.standard))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            if dual && overlay {
+                HStack {
+                    sensorLabel(selected,false)
+                    sensorLabel(selected,true)
+                }
+                sensorChart(first,second,selected,start...end,bounds)
+            } else {
+                sensorLabel(selected,false)
+                sensorChart(first,[],selected,start...end,bounds)
+                if dual {
+                    Divider()
+                    sensorLabel(selected,true)
+                    sensorChart([],second,selected,start...end,bounds)
+                }
+            }
+        }
+    }
+
+    func sensorLabel(_ selected:BatteryPoint,_ second:Bool) -> some View {
+        let title = redodo ? (second ? "BMS" : "Cell") : (second ? "Sensor 2" : "Sensor 1")
+        let value = selected.temperature(celsius:celsius,second:second)
+        return HStack(spacing:5) {
+            Image(systemName:second ? "cpu" : "thermometer.medium")
+            Text(title)
+            Text(value.map { String(format:"%.1f",$0) + (celsius ? " °C" : " °F") } ?? "—")
+        }.font(.subheadline.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+         .foregroundStyle(second ? startOrange : Color.cyan).frame(maxWidth:.infinity)
+         .accessibilityElement(children:.combine)
+    }
+
+    @ChartContentBuilder
+    func trace(_ data:[PlotPoint],_ second:Bool,_ selected:BatteryPoint) -> some ChartContent {
+        let tint = second ? startOrange : Color.cyan
+        let title = redodo ? (second ? "BMS" : "Cell") : (second ? "Sensor 2" : "Sensor 1")
+        ForEach(data) { entry in
+            if let n = entry.point.temperature(celsius:celsius) {
+                LineMark(x:.value("Time",entry.id),y:.value(title,n),series:.value("Sensor",title + String(entry.segment)))
+                    .foregroundStyle(tint)
+                    .lineStyle(StrokeStyle(lineWidth:second ? 2 : 2.5,dash:second ? [6,4] : []))
+                if data.count < 100 {
+                    PointMark(x:.value("Time",entry.id),y:.value(title,n)).symbolSize(8).foregroundStyle(tint)
+                }
+            }
+        }
+        if !data.isEmpty, let n = selected.temperature(celsius:celsius,second:second) {
+            PointMark(x:.value("Time",selected.date),y:.value(title,n))
+                .symbolSize(second ? 30 : 68).foregroundStyle(tint)
+        }
+    }
+
+    @ViewBuilder
+    func sensorChart(_ first:[PlotPoint],_ second:[PlotPoint],_ selected:BatteryPoint,
+                     _ dates:ClosedRange<Date>,_ bounds:ClosedRange<Double>) -> some View {
+        if first.isEmpty && second.isEmpty {
+            Text("No readings for this sensor in this range.").font(.caption).foregroundStyle(.secondary)
+        } else {
+            Chart {
+                trace(first,false,selected)
+                trace(second,true,selected)
+                RuleMark(x:.value("Reading",selected.date)).foregroundStyle(.secondary.opacity(0.5))
+            }
+            .chartXScale(domain:dates).chartYScale(domain:bounds)
+            .chartXAxis { AxisMarks(values:.automatic(desiredCount:3)) }
+            .chartYAxis {
+                AxisMarks(values:.automatic(desiredCount:4)) { value in
+                    AxisGridLine()
+                    AxisTick()
+                    AxisValueLabel {
+                        if let n = value.as(Double.self) {
+                            Text(n.formatted(.number.precision(.fractionLength(0...1))) + (celsius ? "°C" : "°F"))
+                        }
+                    }
+                }
+            }
+            .chartXSelection(value:$cursor)
+            .frame(height:first.isEmpty || second.isEmpty ? 135 : 190)
+        }
     }
 }

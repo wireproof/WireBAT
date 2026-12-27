@@ -221,7 +221,7 @@ struct DiagnosticsView: View {
                 Text(radio.status).foregroundStyle(.secondary)
                 if log.current == nil {
                     Button {
-                        log.start(item.id,title:"WireBAT 0.13.0 (24) • " + item.brand.rawValue + " • " + item.name)
+                        log.start(item.id,title:"WireBAT 0.19.5 (40) • " + item.brand.rawValue + " • " + item.name)
                         log.add(radio.status)
                         if radio.traceID == item.id {
                             log.add("Firmware " + radio.firmware)

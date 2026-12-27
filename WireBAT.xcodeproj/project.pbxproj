@@ -9,13 +9,17 @@
 /* Begin PBXBuildFile section */
 		0E8DECABFBBE68EE2AC42EFA /* WireBAT.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E5BF256B5D55063E96A177 /* WireBAT.swift */; };
 		158E9C04E5EDB622727A7AB6 /* WatchAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A7C3D84AC31619218B92415C /* WatchAssets.xcassets */; };
+		1B44A63C47B70A55A012D533 /* WireBATWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D9273ADBF50C0321F208CB /* WireBATWidgets.swift */; };
+		2C3B9213A1D5538AB29C92F2 /* WidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B2612160EDC79985919A00 /* WidgetData.swift */; };
 		349B9AD53322313E769BEE6F /* History.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B52755E2C15397B46FC0335 /* History.swift */; };
 		36085313886E61250A24D373 /* Signal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C1D3D68FA55075680DDFA9 /* Signal.swift */; };
+		3DBB7628ABE6A2B5C18F98F9 /* WidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60B2612160EDC79985919A00 /* WidgetData.swift */; };
 		446E079389F92DA57724DB68 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = B394D6A05D93E348CE6C676E /* Diagnostics.swift */; };
 		44A22212976E57A7CFAA1075 /* Watch.swift in Sources */ = {isa = PBXBuildFile; fileRef = F54E8E0B0118BAA6E70F2994 /* Watch.swift */; };
 		601B0A73047AA910D13C5089 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 65709DEC32ED2FF83EB2B3DC /* Assets.xcassets */; };
 		6ADC585C9CB59D3F54FCB170 /* Trends.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */; };
 		80C7444132872F1CD6072DBA /* WireBATWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		8223AC4FDE2166F56A47D976 /* WireBATWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = C2DD8236544E7C1CBEC2960F /* WireBATWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		DCCD154057DE4BCA45B95181 /* BatterySettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E83306FB6CBA214D93B7168 /* BatterySettings.swift */; };
 		E68057A8D2EC03BF79AE2480 /* Signal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05C1D3D68FA55075680DDFA9 /* Signal.swift */; };
 		F76C181BAF105AA7074EB01A /* Fleet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7ABF37FCCD0F8ED101DB6A /* Fleet.swift */; };
@@ -28,6 +32,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = CDD5168B25900EE3541BB59C;
 			remoteInfo = WireBATWatch;
+		};
+		B748BC61B6B13871F3CEB792 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 506D4F665E6EDE0C8EC66E04 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E1533634A1251BDB4DE48865;
+			remoteInfo = WireBATWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -43,6 +54,17 @@
 			name = "Embed Watch Content";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FF13F1B404A01B319973675C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				8223AC4FDE2166F56A47D976 /* WireBATWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -51,11 +73,14 @@
 		284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = WireBATWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2B52755E2C15397B46FC0335 /* History.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = History.swift; sourceTree = "<group>"; };
 		5E83306FB6CBA214D93B7168 /* BatterySettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatterySettings.swift; sourceTree = "<group>"; };
+		60B2612160EDC79985919A00 /* WidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetData.swift; sourceTree = "<group>"; };
 		65709DEC32ED2FF83EB2B3DC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		88AA8B7C2035B17230ECF58C /* WireBAT.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = WireBAT.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7C3D84AC31619218B92415C /* WatchAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WatchAssets.xcassets; sourceTree = "<group>"; };
 		B394D6A05D93E348CE6C676E /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
 		BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Trends.swift; sourceTree = "<group>"; };
+		C2DD8236544E7C1CBEC2960F /* WireBATWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = WireBATWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1D9273ADBF50C0321F208CB /* WireBATWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WireBATWidgets.swift; sourceTree = "<group>"; };
 		F54E8E0B0118BAA6E70F2994 /* Watch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Watch.swift; sourceTree = "<group>"; };
 		FE7ABF37FCCD0F8ED101DB6A /* Fleet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fleet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -66,6 +91,7 @@
 			children = (
 				88AA8B7C2035B17230ECF58C /* WireBAT.app */,
 				284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */,
+				C2DD8236544E7C1CBEC2960F /* WireBATWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -82,7 +108,9 @@
 				BA3099FCEA2F9AAC0ABA55EA /* Trends.swift */,
 				F54E8E0B0118BAA6E70F2994 /* Watch.swift */,
 				A7C3D84AC31619218B92415C /* WatchAssets.xcassets */,
+				60B2612160EDC79985919A00 /* WidgetData.swift */,
 				25E5BF256B5D55063E96A177 /* WireBAT.swift */,
+				F1D9273ADBF50C0321F208CB /* WireBATWidgets.swift */,
 				6ACF6F590FF6B0233E0091BA /* Products */,
 			);
 			sourceTree = "<group>";
@@ -96,11 +124,13 @@
 			buildPhases = (
 				41000FFC13D32315373624C5 /* Sources */,
 				AF74534B1333CB9F6889A0EE /* Resources */,
+				FF13F1B404A01B319973675C /* Embed Foundation Extensions */,
 				3A438A911E58183CEF1D6829 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				2D4386E69DCBAC08184C6886 /* PBXTargetDependency */,
 				4CF9417F3BEBF96BACF44D8F /* PBXTargetDependency */,
 			);
 			name = WireBAT;
@@ -128,6 +158,23 @@
 			productReference = 284DFF6C5D988E80A9A09D35 /* WireBATWatch.app */;
 			productType = "com.apple.product-type.application";
 		};
+		E1533634A1251BDB4DE48865 /* WireBATWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5B9DC1246A228D9B7D3EC6B8 /* Build configuration list for PBXNativeTarget "WireBATWidgets" */;
+			buildPhases = (
+				65C8FCF47852461234174ABD /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = WireBATWidgets;
+			packageProductDependencies = (
+			);
+			productName = WireBATWidgets;
+			productReference = C2DD8236544E7C1CBEC2960F /* WireBATWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -141,6 +188,9 @@
 						DevelopmentTeam = KTV9W3H439;
 					};
 					CDD5168B25900EE3541BB59C = {
+						DevelopmentTeam = KTV9W3H439;
+					};
+					E1533634A1251BDB4DE48865 = {
 						DevelopmentTeam = KTV9W3H439;
 					};
 				};
@@ -161,6 +211,7 @@
 			targets = (
 				B15A40178F2F0C4144FF356E /* WireBAT */,
 				CDD5168B25900EE3541BB59C /* WireBATWatch */,
+				E1533634A1251BDB4DE48865 /* WireBATWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -204,13 +255,28 @@
 				349B9AD53322313E769BEE6F /* History.swift in Sources */,
 				36085313886E61250A24D373 /* Signal.swift in Sources */,
 				6ADC585C9CB59D3F54FCB170 /* Trends.swift in Sources */,
+				2C3B9213A1D5538AB29C92F2 /* WidgetData.swift in Sources */,
 				0E8DECABFBBE68EE2AC42EFA /* WireBAT.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		65C8FCF47852461234174ABD /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3DBB7628ABE6A2B5C18F98F9 /* WidgetData.swift in Sources */,
+				1B44A63C47B70A55A012D533 /* WireBATWidgets.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		2D4386E69DCBAC08184C6886 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E1533634A1251BDB4DE48865 /* WireBATWidgets */;
+			targetProxy = B748BC61B6B13871F3CEB792 /* PBXContainerItemProxy */;
+		};
 		4CF9417F3BEBF96BACF44D8F /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = CDD5168B25900EE3541BB59C /* WireBATWatch */;
@@ -285,7 +351,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = KTV9W3H439;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -297,7 +363,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.13.0;
+				MARKETING_VERSION = 0.19.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -310,7 +376,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = KTV9W3H439;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
@@ -322,7 +388,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.13.0;
+				MARKETING_VERSION = 0.19.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.0;
@@ -334,13 +400,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = KTV9W3H439;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = WireBAT;
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wireproof.wirebat;
-				MARKETING_VERSION = 0.13.0;
+				MARKETING_VERSION = 0.19.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -404,17 +470,63 @@
 			};
 			name = Release;
 		};
+		C17CB1ECEBB1003403BB8FBC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WireBATWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 41;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				INFOPLIST_FILE = WidgetsInfo.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.19.6;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C3A0CBEA03F0DC0FBAD817CA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = WireBATWidgets.entitlements;
+				CURRENT_PROJECT_VERSION = 41;
+				DEVELOPMENT_TEAM = KTV9W3H439;
+				INFOPLIST_FILE = WidgetsInfo.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.19.6;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.widgets;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
 		D825B5028E7ECCBE1891BA9C /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 41;
 				DEVELOPMENT_TEAM = KTV9W3H439;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = WireBAT;
 				INFOPLIST_KEY_WKApplication = YES;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = com.wireproof.wirebat;
-				MARKETING_VERSION = 0.13.0;
+				MARKETING_VERSION = 0.19.6;
 				PRODUCT_BUNDLE_IDENTIFIER = com.wireproof.wirebat.watchkitapp;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
@@ -427,6 +539,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		5B9DC1246A228D9B7D3EC6B8 /* Build configuration list for PBXNativeTarget "WireBATWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C3A0CBEA03F0DC0FBAD817CA /* Debug */,
+				C17CB1ECEBB1003403BB8FBC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 		C7F42B9B64FCE08FDF61634F /* Build configuration list for PBXNativeTarget "WireBAT" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

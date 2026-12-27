@@ -11,6 +11,39 @@ import Foundation
             assert(point.watts == 14*a)
             assert(BatteryPoint.wattScale([point],amps:100,series:4) == 1400)
         }
+        let legacy = Data(#"{"date":0,"percent":80,"volts":13.2,"amps":0}"#.utf8)
+        let old = try JSONDecoder().decode(BatteryPoint.self,from:legacy)
+        assert(old.temperature(celsius:false) == nil)
+        assert(old.outputVolts == nil)
+        for output in [0.0,0.58,3.10,13.18] {
+            let pair = BatteryPoint(date:Date(),percent:99,volts:13.33,amps:0,outputVolts:output)
+            let roundTrip = try JSONDecoder().decode(BatteryPoint.self,from:JSONEncoder().encode(pair))
+            assert(roundTrip.outputVolts == output && roundTrip.volts == 13.33)
+            assert(BatteryPoint.summarize([old,pair])?.outputVolts == output)
+            assert(LiFeScale.bounds(series:4,low:output,high:13.33)!.contains(output))
+        }
+        print("Paired pack and output voltage, legacy gaps and hourly storage PASS")
+        var dip = old
+        dip.outputVolts = 0.58
+        var recoveredPoint = old
+        recoveredPoint.outputVolts = 13.18
+        let stats = BatteryPoint.stats([BatteryPoint.summarize([old,dip,recoveredPoint])!,recoveredPoint])
+        assert(stats["Volts"]?.count == 4 && stats["Output"]?.count == 3)
+        assert(stats["Output"]?.low == 0.58 && stats["Output"]?.high == 13.18)
+        assert(abs(stats["Output"]!.average - 8.98) < 0.0001)
+        print("Weighted history summaries and missing output PASS")
+        var cold = old
+        assert(old.temperature(celsius:true,second:true) == nil)
+        cold.secondC = 5
+        cold.batteryC = -10
+        let saved = try JSONDecoder().decode(BatteryPoint.self,from:JSONEncoder().encode(cold))
+        assert(saved.temperature(celsius:false) == 14 && saved.temperature(celsius:true) == -10)
+        assert(saved.temperature(celsius:false,second:true) == 41)
+        assert(BatteryPoint.summarize([saved])?.temperature(celsius:true,second:true) == 5)
+        print("Independent temperature channels, units, legacy and hourly storage PASS")
+        cold.batteryC = 0
+        assert(BatteryPoint.summarize([cold])?.temperature(celsius:false) == 32)
+        print("Legacy missing temperature, subzero, unit conversion, storage and hourly temperature PASS")
         let root = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appending(path:UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let store = BatteryLog(root:root), one = UUID(), two = UUID()
