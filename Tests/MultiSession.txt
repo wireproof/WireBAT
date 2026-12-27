@@ -104,12 +104,12 @@ offFrame[70] = 1
 offFrame.append(offFrame.reduce(UInt8(0),&+))
 deliver(offFrame,to:truck)
 assert(controller.sample?.dischargeEnabled == false && controller.sample?.reserveEnabled == false)
-assert(controller.controlMessage?.contains("disabled") == true)
+assert(controller.controlMessage == "Command confirmed")
 controller.changeDischarge(packID,to:true)
 assert(truck.0.writes.last == Data([0,0,4,1,12,85,170,16]))
 deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
 deliver(live,to:truck)
-assert(controller.controlMessage?.contains("enabled") == true)
+assert(controller.controlMessage == "Command confirmed")
 assert(controller.sample?.reserveEnabled == true)
 print("Discharge round trip PASS")
 for target in [false,true] {
@@ -125,7 +125,7 @@ for target in [false,true] {
     next[70] = target ? 33 : 1
     next.append(next.reduce(UInt8(0),&+))
     deliver(next,to:truck)
-    assert(controller.controlMessage == (target ? "Reserve enabled · confirmed" : "Reserve disabled · confirmed"))
+    assert(controller.controlMessage == "Command confirmed")
 }
 print("Reserve round trip and unrelated ACK rejection PASS")
 for (discharge,reserve,expected) in [(128,97,"Cutoff"),(0,225,"Recovery"),(0,65,"Unknown")] {
@@ -199,7 +199,7 @@ controller.wakeOutput(packID)
 assert(truck.0.writes.last == Data([0,0,4,1,12,85,170,16]))
 deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
 deliver(eventFrame(13180,0,225),to:truck)
-assert(controller.controlMessage?.contains("enabled") == true)
+assert(controller.controlMessage == "Command confirmed")
 assert(controller.logs[packID]?.last?.outputVolts == 13.18)
 assert(truck.0.writes.last == Data([0,0,4,1,0x16,85,170,0x1a]))
 func refreshReply(_ code:UInt8,_ length:Int) -> Data {
@@ -259,7 +259,7 @@ print("Emergency boundary, stale, fault, manual off, wrong pack, reread and sing
 let countBeforeReply = truck.0.writes.count
 deliver(Data([0,0,5,1,140,85,170,0,145]),to:truck)
 deliver(Data([0,0,5,1,152,85,170,0,0]),to:truck)
-assert(controller.emergencyEvent?.contains("awaiting") == true && truck.0.writes.count == countBeforeReply)
+assert(controller.emergencyEvent == "Command sent" && truck.0.writes.count == countBeforeReply)
 deliver(Data([0,0,5,1,152,85,170,0,157]),to:truck)
 assert(controller.waiting && truck.0.writes.last == Data([0,0,4,1,19,85,170,23]))
 assert(controller.emergencyEvent?.contains("Checking") == true)
@@ -392,7 +392,13 @@ for op in [74,75,79,82,76,70] {
     let body = peerCrypt(Array(frame.dropFirst(9).dropLast()),kCCDecrypt)
     assert(frame[8] == op && body.starts(with:op == 70 ? [161,1,33,162,3,2,44,1] : [161,1,33,162,2,1,1]))
 }
-let encryptedStatus = peerCrypt([0,187,2,1,73,173,3,2,44,1,174,3,2,24,0,183,2,1,1,193,2,1,0,207,2,1,3],kCCEncrypt)
+for watts in StationReading.chargeLimits {
+    let request = try stationTest.command(68,watts)
+    let data = peerCrypt(Array(request.dropFirst(9).dropLast()),kCCDecrypt)
+    assert(request[8] == 68 && data.starts(with:[161,1,33,162,3,2,UInt8(watts & 255),UInt8(watts >> 8)]))
+}
+assert((try? stationTest.command(68,250)) == nil)
+let encryptedStatus = peerCrypt([0,164,3,2,245,0,186,2,1,1,198,3,2,74,1,165,3,2,100,0,166,3,2,20,0,187,2,1,73,173,3,2,44,1,174,3,2,24,0,183,2,1,1,193,2,1,0,207,2,1,3],kCCEncrypt)
 let firstFragment = SolixSession.frame(15,0xc840,[0x12]+encryptedStatus.prefix(10))
 _ = try stationTest.receive(firstFragment.prefix(5))
 _ = try stationTest.receive(firstFragment.dropFirst(5))
@@ -405,5 +411,11 @@ let sid = UUID()
 try stationLog.append(BatteryPoint(date:sample27.date,percent:73,volts:0,amps:0,station:sample27),for:sid)
 let loaded27 = try stationLog.load(sid)
 assert(loaded27.first?.station?.values[173] == 300)
+assert(loaded27.first?.station?.values[165] == 100)
+assert(loaded27.first?.station?.values[166] == 20)
+assert(sample27.chargeLimit == 330 && Radio.stationKey(68) == 198)
+assert(sample27.dialTime(at:sample27.date) == "≈1d 0h 30m")
+assert(sample27.dialTime(at:sample27.date.addingTimeInterval(11)) == nil)
+print("C300 AC power history, runtime and charging limits PASS")
 assert((try? stationTest.command(70,23)) == nil)
 print("C300 session, six controls, fragmented telemetry and per-port history PASS")

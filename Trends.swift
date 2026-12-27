@@ -282,9 +282,12 @@ struct StationPanel: View {
         let expiry:Date
     }
     var stationStatus:String {
-        guard let input = latest?.values[173], let output = latest?.values[174] else { return "CHARGE" }
-        if input == 0 && output == 0 { return "STANDBY" }
-        return input > output ? "CHARGING" : input < output ? "DISCHARGING" : "ACTIVE"
+        switch latest?.values[0xba] {
+        case 1: return "DISCHARGING"
+        case 2: return "CHARGING"
+        case 0: return "STANDBY"
+        default: return "CHARGE"
+        }
     }
     var latest:StationReading? { radio.station ?? radio.logs[id]?.last?.station }
     func reading(_ key:Int) -> String {
@@ -384,8 +387,12 @@ struct StationPanel: View {
     var body:some View {
         VStack(alignment:.center,spacing:12) {
             VStack(spacing:8) {
-                ChargeDial(percent:latest?.percent,status:stationStatus)
-                    .frame(maxWidth:.infinity)
+                TimelineView(.periodic(from:.now,by:1)) { tick in
+                    let duration = radio.station?.dialTime(at:tick.date)
+                    ChargeDial(percent:latest?.percent,
+                               status:duration == nil ? stationStatus : (radio.station?.values[0xba] == 2 ? "TO FULL" : "LEFT"),
+                               duration:duration).frame(maxWidth:.infinity)
+                }
                 if let temp = latest?.values[185] {
                     Label(celsius ? "\(temp)°C" : "\(Int((Double(temp)*1.8+32).rounded()))°F",systemImage:"thermometer.medium").foregroundStyle(startOrange)
                 }
@@ -405,13 +412,18 @@ struct StationPanel: View {
         controls
         Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
             .frame(maxWidth:.infinity)
-        LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:10) {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:3),spacing:8) {
             ForEach([6,7,8,9,5,2],id:\.self) { i in
-                VStack(spacing:8) {
-                    Label(StationReading.labels[i],systemImage:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    Text(reading(StationReading.ports[i])).font(.title2.bold().monospacedDigit())
-                }.multilineTextAlignment(.center).frame(maxWidth:.infinity).card()
+                VStack(spacing:5) {
+                    Image(systemName:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
+                        .foregroundStyle(i == 5 || i == 2 ? lime : Color.cyan)
+                    Text(i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
+                }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
+                 .padding(.vertical,12).padding(.horizontal,4)
+                 .background(Color(white:0.08),in:RoundedRectangle(cornerRadius:14))
+                 .accessibilityElement(children:.combine)
             }
         }
         StationGraph(celsius:celsius,points:radio.logs[id] ?? []).card()

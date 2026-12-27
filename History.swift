@@ -200,11 +200,24 @@ struct StationReading: Codable {
     let date: Date
     let percent: Int
     let values: [Int:Int]
+    static let chargeLimits = [100,200,300,330]
+    var chargeLimit:Int? {
+        guard let watts = values[0xc6], Self.chargeLimits.contains(watts) else { return nil }
+        return watts
+    }
+    func dialTime(at now:Date) -> String? {
+        guard (0...10).contains(now.timeIntervalSince(date)),
+              let tenths = values[0xa4], (1..<65535).contains(tenths),
+              values[0xba] == 1 || values[0xba] == 2 else { return nil }
+        let minutes = tenths * 6
+        let days = minutes >= 1440 ? String(minutes/1440) + "d " : ""
+        return "≈" + days + String(format:"%dh %02dm",(minutes/60)%24,minutes%60)
+    }
     static let ports = [0xad,0xae,0xa5,0xa6,0xab,0xac,0xa7,0xa8,0xa9,0xaa]
     static let labels = ["Total input","Total output","AC input","AC output","Car output","Solar input","USB-C1","USB-C2","USB-C3","USB-A"]
     init?(_ fields:[Int:[UInt8]]) {
         var map = [Int:Int]()
-        for key in Self.ports + [0xbb,0xb7,0xc1,0xcf,0xb9,0xb1,0xbd,0xbe,0xbf,0xc0] {
+        for key in Self.ports + [0xa4,0xba,0xc6,0xbb,0xb7,0xc1,0xcf,0xb9,0xb1,0xbd,0xbe,0xbf,0xc0] {
             guard let raw = fields[key], (2...5).contains(raw.count) else { continue }
             let n = raw.dropFirst().reversed().reduce(0) { $0 * 256 + Int($1) }
             if Self.ports.contains(key) && n > 5000 { continue }

@@ -390,6 +390,16 @@ struct ChargeDial: View {
             }.lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal,10)
             Image(systemName:"bolt.fill").font(.caption.bold()).foregroundStyle(lime).offset(y:48)
         }.frame(maxWidth:118,maxHeight:118).aspectRatio(1,contentMode:.fit)
+        .frame(maxWidth:.infinity)
+        .overlay(alignment:.topLeading) {
+            if let percent {
+                GeometryReader { bounds in
+                    let space = (bounds.size.width - 118) / 2
+                    CellBattery(percent:percent,showPackLabel:false)
+                        .scaleEffect(min(1,max(0,(space - 7) / 38)),anchor:.topLeading)
+                }.allowsHitTesting(false)
+            }
+        }
         .accessibilityElement(children:.combine)
     }
 }
@@ -402,7 +412,6 @@ private struct ChargeCard: View {
             TimelineView(.periodic(from:.now,by:1)) { tick in
                 let time = live ? sample.dialTime(at:tick.date) : nil
                 ChargeDial(percent:sample.percent,status:time?.label ?? sample.state,duration:time?.duration)
-                    .frame(maxWidth:.infinity)
             }
             Text(sample.date.formatted(date: .numeric, time: .standard))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -676,18 +685,77 @@ private struct IndicatorRow: View {
     }
 }
 
+private struct CellBattery: View {
+    let percent: Int
+    var showPackLabel = true
+    private let casing = RoundedRectangle(cornerRadius: 7, style: .continuous)
+
+    var body: some View {
+        VStack(spacing: 1) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(LinearGradient(colors: [.gray, .white, .gray, .white.opacity(0.5)],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(width: 14, height: 5)
+            ZStack {
+                Color.black.opacity(0.65)
+                LinearGradient(colors: [accent.opacity(0.72), accent.opacity(0.28), accent.opacity(0.52)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 58 * CGFloat(min(100, max(0, percent))) / 100)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.26), .clear, .white.opacity(0.10)],
+                               startPoint: .leading, endPoint: .trailing)
+                if showPackLabel {
+                    VStack(spacing: 1) {
+                        Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text("PACK").font(.system(size: 8, weight: .semibold)).tracking(0.6)
+                    }.foregroundStyle(.white).shadow(color: .black, radius: 2).padding(.horizontal, 2)
+                }
+            }
+            .frame(width: 38, height: 58)
+            .clipShape(casing)
+            .overlay(casing.strokeBorder(accent, lineWidth: 1.2))
+            .overlay(casing.strokeBorder(accent.opacity(0.6), lineWidth: 3).blur(radius: 3).clipShape(casing))
+            .shadow(color: accent.opacity(0.22), radius: 5)
+        }.accessibilityHidden(true)
+    }
+}
+
 private struct CellPanel: View {
     let sample: Dashboard
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private func tile(_ index: Int) -> some View {
+        let voltage = String(format: "%.3f V", Double(sample.cells[index]) / 1000)
+        return HStack(spacing: 10) {
+            CellBattery(percent: sample.percent)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Cell \(index + 1)").font(.subheadline.weight(.medium))
+                Text(voltage).font(.title3.bold().monospacedDigit())
+            }.lineLimit(1).minimumScaleFactor(0.72)
+        }
+        .padding(.vertical, 12).padding(.horizontal, 7)
+        .frame(maxWidth: .infinity)
+        .background(.white.opacity(0.035), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.08)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Cell \(index + 1), \(voltage), pack charge \(sample.percent) percent")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LabeledContent("Cell voltages", value: sample.cells.isEmpty ? "Pending" : "Δ \(sample.spread) mV").font(.headline)
-            if sample.cells.isEmpty { Text("—").font(.caption) }
-            ForEach(sample.cells.indices, id: \.self) { i in
-                HStack {
-                    Text("Cell \(i+1)").font(.caption)
-                    ProgressView(value: LiFeScale.cellFraction(sample.cells[i]), total: 1).tint(accent)
-                    Text(String(format: "%.3f V", Double(sample.cells[i])/1000)).monospacedDigit()
+            VStack(alignment: .leading, spacing: 3) {
+                LabeledContent("Cell voltages", value: sample.cells.isEmpty ? "Pending" : "Δ \(sample.spread) mV").font(.headline)
+                if !sample.cells.isEmpty, let balance = sample.indicators.first(where: { $0.name == "Balance" }),
+                   !balance.value.hasPrefix("Δ") {
+                    Text(balance.value).font(.subheadline)
+                        .foregroundStyle(balance.attention ? startOrange : accent)
                 }
+            }
+            if !sample.cells.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize >= .xxLarge ? 210 : 134), spacing: 7)], spacing: 7) {
+                    ForEach(sample.cells.indices, id: \.self) { i in tile(i) }
+                }.padding(.horizontal, -7)
             }
             Divider()
             if let r = sample.redodo { LabeledContent("Lifetime discharge",value:String(format:"%.2f Ah",r.total)) }
@@ -939,30 +1007,35 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         input = nil
         output = nil
     }
-    private func stationSend(_ data:Data) {
+    @discardableResult private func stationSend(_ data:Data) -> Bool {
         guard brand == .anker, !capturing, let p = active, p.state == .connected, let output,
-              output.uuid.uuidString == SolixSession.tx, input?.isNotifying == true else { return }
+              output.uuid.uuidString == SolixSession.tx, input?.isNotifying == true else { return false }
         let acknowledged = output.properties.contains(.write)
         guard acknowledged || (output.properties.contains(.writeWithoutResponse) && p.canSendWriteWithoutResponse) else {
             stationFail("Bluetooth busy · reconnect")
-            return
+            return false
         }
         field.add("SOLIX TX · step \(solix.step) · \(data.count) bytes")
         p.writeValue(data,for:output,type:acknowledged ? .withResponse : .withoutResponse)
         signal(false)
+        return true
     }
     func setStation(_ id:UUID,op:Int,value:Int,expected:Int?,session:ObjectIdentifier) {
         guard stationReady, active?.identifier == id, session == ObjectIdentifier(solix),
               UIApplication.shared.applicationState == .active, let station,
               (0...10).contains(Date().timeIntervalSince(station.date)),
+              (op != 68 || (station.chargeLimit != nil && station.chargeLimit != value)),
               ([70,76,82].contains(op) || (expected != nil && station.values[Self.stationKey(op)] == expected)),
-              let bytes = try? solix.command(op,value) else { stationNotice = "No change sent · refresh first"; return }
+              let bytes = try? solix.command(op,value) else { stationNotice = "Command not sent"; return }
         let key = UUID()
         stationAction = (key,op,value)
-        stationNotice = "Checking station…"
-        stationSend(bytes)
+        guard stationSend(bytes) else {
+            stationAction = nil
+            stationNotice = "Send failed"
+            return
+        }
+        stationNotice = "Command sent"
         if [70,76,82].contains(op) {
-            stationNotice = "Screen request sent · verify on station"
             DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
                 if self?.stationAction?.key == key { self?.stationAction = nil }
             }
@@ -974,11 +1047,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+9) { [weak self] in
             guard let self, self.stationAction?.key == key else { return }
             self.stationAction = nil
-            self.stationNotice = "Change unconfirmed · check station"
+            self.stationNotice = "Send unconfirmed"
         }
     }
     var stationSession:ObjectIdentifier { ObjectIdentifier(solix) }
-    static func stationKey(_ op:Int) -> Int { [74:183,75:193,79:207][op] ?? -1 }
+    static func stationKey(_ op:Int) -> Int { [68:198,74:183,75:193,79:207][op] ?? -1 }
     private func receiveStation(_ p:CBPeripheral,_ bytes:Data) {
         field.add("SOLIX RX · step \(solix.step) · \(bytes.count) bytes")
         do {
@@ -993,7 +1066,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             if let v = r.values[177] { firmware = String(v).map(String.init).joined(separator:".") }
             if let change = stationAction, r.values[Self.stationKey(change.op)] == change.value {
                 stationAction = nil
-                stationNotice = "Confirmed by station"
+                stationNotice = "Command confirmed"
             }
             if r.values[183] == nil || r.values[193] == nil { stationModel = false }
             status = stationModel ? "Reading received" : "Reading received · model unconfirmed"
@@ -1111,14 +1184,14 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         guard rechecked(id,key), let p = active, let output else { review = nil; return }
         review = nil
         sentRecovery = key
-        emergencyEvent = "Emergency discharge requested · awaiting reply"
+        emergencyEvent = "Command sent"
         let bytes = Data([0,0,4,1,0x18,0x55,0xaa,0x1c])
         signal(false)
         logPacket("TX FFE2",bytes)
         p.writeValue(bytes,for:output,type:.withResponse)
         DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self, self.sentRecovery == key else { return }
-            self.emergencyEvent = "No reply · verify output before reconnecting"
+            self.emergencyEvent = "Send unconfirmed · Check output"
             self.field.add(self.emergencyEvent!)
         }
     }
@@ -1142,12 +1215,12 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             $0.hasFreshCutoff(at:now) ? $0.output : nil
         }
         emergencyReplyAt = now
-        emergencyEvent = "Emergency discharge reply received. Checking output…"
+        emergencyEvent = "Reply received · Checking output…"
         field.add(emergencyEvent!)
         DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self, self.emergencyReplyAt == now else { return }
             self.emergencyReplyAt = nil
-            self.emergencyEvent = "Emergency discharge reply received. Output unconfirmed."
+            self.emergencyEvent = "Reply received · Output unconfirmed"
             self.field.add(self.emergencyEvent!)
         }
         if !capturing && !waiting && pendingSwitch == nil { request() }
@@ -1194,14 +1267,14 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     func changeDischarge(_ id:UUID,to target:Bool,reserve:Bool = false,wake:Bool = false) {
         guard canSwitch(id,reserve:reserve,target:target), let p = active, let output,
               UIApplication.shared.applicationState == .active else {
-            controlMessage = "No change sent. Check the latest reading."
+            controlMessage = "Command not sent"
             return
         }
         let token = UUID()
         review = nil
         pendingSwitch = (token,target,reserve,wake && target && !reserve)
         acknowledged = false
-        controlMessage = "Sending…"
+        controlMessage = "Command sent"
         let cmd:UInt8 = target ? 0x0c : 0x0d
         let bytes:Data
         if reserve {
@@ -1216,7 +1289,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self, self.pendingSwitch?.token == token else { return }
             self.pendingSwitch = nil
-            self.controlMessage = "Change unconfirmed. Verify settings in Redodo."
+            self.controlMessage = "Send unconfirmed"
             self.signal(true)
         }
     }
@@ -1232,7 +1305,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             emergencyReplyAt = nil
             emergencyEvent = nil
             cutoffBeforeReply = nil
-            controlMessage = pendingSwitch == nil ? nil : "Disconnected during change. Verify output."
+            controlMessage = pendingSwitch == nil ? nil : "Send unconfirmed"
             pendingSwitch = nil
             solix = SolixSession()
             station = nil
@@ -1351,11 +1424,11 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     func peripheral(_ p: CBPeripheral, didWriteValueFor c: CBCharacteristic, error: Error?) {
         guard p === active, c === output, let error else { return }
-        if brand == .anker { stationFail("SOLIX write failed"); stationNotice = "Change unconfirmed"; return }
+        if brand == .anker { stationFail("SOLIX write failed"); stationNotice = "Send failed"; return }
         if wakeQuery != nil { wakeQuery = nil; field.add("Wake refresh failed"); return }
         if pendingSwitch != nil {
             pendingSwitch = nil
-            controlMessage = "Write failed. Check the battery before retrying."
+            controlMessage = "Send failed"
             field.add(error.localizedDescription)
             signal(true)
         }
@@ -1595,7 +1668,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             field.add("Redodo cellC=\(value.celsius) board=\(value.board) cells=\(value.cells) protection=\(value.protection) fault=\(value.fault) balance=\(value.balance) output=\(value.output)")
             trackRecovery(value)
             if let pendingSwitch, acknowledged, value.outputState != "Unknown", (pendingSwitch.reserve || !pendingSwitch.target || ((value.outputState == "On" || value.outputState == "Recovery") && value.fault == 0 && value.protection == 0)), (pendingSwitch.reserve ? value.reserveEnabled : value.dischargeEnabled) == pendingSwitch.target {
-                controlMessage = (pendingSwitch.reserve ? "Reserve" : "Discharge") + (pendingSwitch.target ? " enabled · confirmed" : " disabled · confirmed")
+                controlMessage = "Command confirmed"
                 self.pendingSwitch = nil
                 field.add(controlMessage!)
                 if pendingSwitch.wake { sendWakeQuery(0x16, on:p) }
@@ -1703,7 +1776,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             if let pendingSwitch, !acknowledged, b[4] == (pendingSwitch.reserve ? 0x99 : (pendingSwitch.target ? 0x8c : 0x8d)),
                b[5] == 0x55, b[6] == 0xaa, b[7] == 0 {
                 acknowledged = true
-                controlMessage = pendingSwitch.reserve ? "Checking reserve state…" : "Checking discharge state…"
+                controlMessage = "Reply received"
                 request()
             }
             return
@@ -2318,7 +2391,8 @@ final class SolixSession {
     func command(_ op:Int = 64,_ value:Int? = nil) throws -> Data {
         guard ready else { throw Failure.pairing }
         var v:[UInt8] = [161,1,33]
-        if op == 70, let value, [20,30,60,300,1800].contains(value) {
+        if let value, (op == 70 && [20,30,60,300,1800].contains(value)) ||
+            (op == 68 && StationReading.chargeLimits.contains(value)) {
             v += [162,3,2,UInt8(value&255),UInt8(value>>8)]
         } else if let value {
             guard (op == 76 && (1...3).contains(value)) || ([74,75,82].contains(op) && (0...1).contains(value)) || (op == 79 && (0...4).contains(value)) else { throw Failure.frame }

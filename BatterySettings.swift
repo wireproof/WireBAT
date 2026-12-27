@@ -10,6 +10,15 @@ struct BatterySettings: View {
     @AppStorage("useCelsius") private var celsius = false
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    private struct LimitChange: Identifiable {
+        let id = UUID()
+        let watts: Int
+        let previous: Int
+        let session: ObjectIdentifier
+        let expires: Date
+    }
+    @State private var limitChange: LimitChange?
+    @Environment(\.scenePhase) private var phase
     private var device: CBPeripheral? {
         radio.active?.identifier == item.id ? radio.active : nil
     }
@@ -38,9 +47,41 @@ struct BatterySettings: View {
                     }.pickerStyle(.segmented)
                 }
                 if item.brand == .anker {
-                    Section("SOLIX C300 AC") {
-                        LabeledContent("AC recharging power",value:"Anker app")
-                        Text("Use Anker for charging limits and device timeout. Screen controls are on the dashboard.").font(.caption)
+                    Section("AC charging limit") {
+                        TimelineView(.periodic(from:.now,by:1)) { tick in
+                            let live = device != nil && phase == .active && radio.available &&
+                                (0...10).contains(tick.date.timeIntervalSince(radio.station?.date ?? .distantPast))
+                            let current = live ? radio.station?.chargeLimit : nil
+                            VStack(spacing:10) {
+                                HStack(spacing:6) {
+                                    ForEach(StationReading.chargeLimits,id:\.self) { watts in
+                                        Button {
+                                            guard let current else { return }
+                                            limitChange = LimitChange(watts:watts,previous:current,session:radio.stationSession,expires:Date().addingTimeInterval(12))
+                                        } label: {
+                                            Text(String(watts) + " W").font(.subheadline.bold())
+                                                .lineLimit(1).minimumScaleFactor(0.7)
+                                                .frame(maxWidth:.infinity,minHeight:44)
+                                                .foregroundStyle(current == watts ? Color.black : Color.accentColor)
+                                                .background(Color.accentColor.opacity(current == watts ? 1 : 0.12),in:RoundedRectangle(cornerRadius:10))
+                                        }.buttonStyle(.plain).disabled(!radio.stationReady || current == nil || current == watts)
+                                    }
+                                }
+                                if current == nil {
+                                    Text(live ? "Limit unavailable" : "Connect to change the limit").font(.caption)
+                                } else if !radio.stationNotice.isEmpty {
+                                    Text(radio.stationNotice).font(.caption)
+                                }
+                            }
+                        }
+                        .alert(item:$limitChange) { change in
+                            Alert(title:Text("Set AC charging limit to " + String(change.watts) + " W?"),
+                                  primaryButton:.default(Text("Confirm")) {
+                                    guard Date() < change.expires, phase == .active else { return }
+                                    radio.setStation(item.id,op:68,value:change.watts,expected:change.previous,session:change.session)
+                                  },secondaryButton:.cancel())
+                        }
+                        .onChange(of:phase) { _, state in if state != .active { limitChange = nil } }
                     }
                 } else {
                 Section {
