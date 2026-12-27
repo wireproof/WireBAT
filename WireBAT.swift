@@ -395,17 +395,6 @@ struct ChargeDial: View {
             Image(systemName:"bolt.fill").font(.caption.bold()).foregroundStyle(lime).offset(y:48)
         }.frame(maxWidth:118,maxHeight:118).aspectRatio(1,contentMode:.fit)
         .frame(maxWidth:.infinity)
-        .overlay(alignment:.topLeading) {
-            if let percent {
-                GeometryReader { bounds in
-                    let space = max(0,(bounds.size.width - 118) / 2)
-                    let scale = min(bounds.size.height / 68, max(0, (space - 10) / 38))
-                    CellBattery(percent:percent,showPercentage:false)
-                        .scaleEffect(scale)
-                        .position(x:space / 2,y:bounds.size.height / 2)
-                }.allowsHitTesting(false)
-            }
-        }
         .accessibilityElement(children:.combine)
     }
 }
@@ -693,7 +682,6 @@ private struct IndicatorRow: View {
 
 private struct CellBattery: View {
     let percent: Int
-    var showPercentage = true
     private let casing = RoundedRectangle(cornerRadius: 7, style: .continuous)
 
     var body: some View {
@@ -716,11 +704,9 @@ private struct CellBattery: View {
                 }.padding(1.5)
                 LinearGradient(colors: [.white.opacity(0.14), .clear, .black.opacity(0.26), .clear, .white.opacity(0.10)],
                                startPoint: .leading, endPoint: .trailing)
-                if showPercentage {
-                    Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,2)
-                        .foregroundStyle(.white).shadow(color:.black,radius:2)
-                }
+                Text("\(percent)%").font(.system(size: 14, weight: .bold, design: .rounded))
+                    .lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal,2)
+                    .foregroundStyle(.white).shadow(color:.black,radius:2)
             }
             .frame(width: 38, height: 58)
             .clipShape(casing)

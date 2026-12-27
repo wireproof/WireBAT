@@ -2,7 +2,11 @@
 
 Private Bluetooth battery console for iPhone with a companion Watch target. Open WireBAT.xcodeproj in Xcode. The iPhone target requires iOS 17 or later.
 
-## Test build 0.19.10 (45)
+## Test build 0.19.11 (46)
+
+The centered charge ring stands alone on every dashboard. Individual cell cards retain their battery graphics.
+
+## Earlier test notes (45)
 
 Battery icons fill from the bottom with pack charge. History shows larger Min, Max and Avg values across the card. Controller flags are in battery settings.
 
