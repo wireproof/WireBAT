@@ -76,13 +76,18 @@ final class Fleet: NSObject, ObservableObject, CBCentralManagerDelegate {
                     watts = Double(input-output)
                 }
             }
+            let estimate = item.brand == .redodo ? sessions[item.id]?.dashboard(item,ratedAh:0).flatMap { sample in
+                guard let date = point?.date, abs(date.timeIntervalSince(sample.date)) <= 10 else { return nil as (duration:String,label:String)? }
+                return sample.dialTime(at:date)
+            } : nil
             return WidgetPack(id:item.id,name:item.name,date:point?.date,percent:point?.percent,
                 volts:station ? nil : point?.volts,watts:watts,cell:point?.temperature(celsius:celsius),
                 board:point?.temperature(celsius:celsius,second:true),celsius:celsius,
                 station:station,redodo:item.brand == .redodo,
                 input:point?.station?.values[173],output:point?.station?.values[174],
-                duration:point?.station.flatMap { $0.dialTime(at:$0.date) },
-                charging:point?.station?.values[0xba] == 2)
+                duration:point?.station.flatMap { $0.dialTime(at:$0.date) } ?? estimate?.duration,
+                charging:station ? point?.station?.values[0xba] == 2 : estimate?.label == "TO FULL",
+                toReserve:estimate?.label == "TO RESERVE")
         }
         guard WidgetData.save(packs) else { return }
         watch.sendPacks(packs)

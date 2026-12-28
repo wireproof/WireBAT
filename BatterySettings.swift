@@ -269,7 +269,7 @@ private struct HeatingSettings: View {
 private struct ThemeSettings: View {
     @AppStorage private var theme: ChargeTheme
     @AppStorage private var gauge: GaugeLayout
-    @AppStorage private var iconSize: Double
+    private var sizing: GaugeSizing
     @AppStorage private var bars: Bool
     @AppStorage private var swipeHistory: Bool
     @AppStorage("useCelsius") private var celsius = false
@@ -313,32 +313,43 @@ private struct ThemeSettings: View {
         self.brand = brand
         _coldLimit = AppStorage(wrappedValue:HeatRange.high,"heatHigh." + id.uuidString)
         _gauge = AppStorage(wrappedValue:.circle,"gauge." + id.uuidString)
-        _iconSize = AppStorage(wrappedValue:100.0,"iconSize." + id.uuidString)
+        sizing = GaugeSizing(id:id.uuidString)
         _swipeHistory = AppStorage(wrappedValue:false,"swipeHistory." + id.uuidString)
         _bars = AppStorage(wrappedValue:true,"bars." + id.uuidString)
         _theme = AppStorage(wrappedValue:.electric,"chargeTheme." + id.uuidString)
     }
     var body: some View {
+        let iconSize = sizing.size(for:gauge)
         Section("Battery Display") {
             VStack(spacing:12) {
                 ChargeDial(diameter:116,percent:72,status:frost > 0 ? (previewFlow == .charging ? "DEFROST" : "FROST") : "PREVIEW",load:previewFlow == .idle ? 0 : 0.45,flow:previewFlow,cells:[3335,3336,3335,3334])
                     .environment(\.frostAmount,frost)
                     .environment(\.chargeTheme,theme)
-                    .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars))
-                    .scaleEffect(iconSize / 100)
+                    .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,ringWidth:sizing.ringWidth))
+                    .scaleEffect(iconSize.wrappedValue / 100)
                     .padding(.vertical,8)
                 temperatureSlider
                 HStack {
                     Text("Battery Icon Size")
                     Spacer()
-                    Text("\(Int(iconSize))%").monospacedDigit()
+                    Text("\(Int(iconSize.wrappedValue))%").monospacedDigit()
                 }
-                Slider(value:$iconSize,in:75...110,step:5)
+                Slider(value:iconSize,in:75...110,step:5)
                     .accessibilityLabel("Battery Icon Size")
-                    .accessibilityValue("\(Int(iconSize)) percent")
+                    .accessibilityValue("\(Int(iconSize.wrappedValue)) percent")
                 Picker("Layout",selection:$gauge) {
                     ForEach(GaugeLayout.allCases.filter { hasCells || $0 != .cells },id:\.self) { item in Text(item.rawValue).tag(item) }
                 }.pickerStyle(.segmented)
+                if gauge == .circle {
+                    HStack {
+                        Text("Ring Width")
+                        Spacer()
+                        Text("\(Int(sizing.ringWidth)) pt").monospacedDigit()
+                    }
+                    Slider(value:sizing.$ringWidth,in:6...18,step:1)
+                        .accessibilityLabel("Ring Width")
+                        .accessibilityValue("\(Int(sizing.ringWidth)) points")
+                }
                 if gauge == .horizontal {
                     Picker("Fill",selection:$bars) {
                         Text("Bars").tag(true)

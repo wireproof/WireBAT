@@ -354,10 +354,11 @@ private struct ConsoleHeader: View {
                         .frame(width:40,height:40)
                         .clipShape(RoundedRectangle(cornerRadius:9,style:.continuous))
                         .accessibilityHidden(true)
-                    Text("WireBAT").font(.title.bold()).lineLimit(1).minimumScaleFactor(0.65)
-                    Spacer()
-                    if horizontal { HeaderStatus() }
                     let index = radio.records.firstIndex { $0.id.uuidString == identity }
+                    Text(index.map { radio.records[$0].name } ?? "WireBAT")
+                        .font(.title.bold()).lineLimit(1).minimumScaleFactor(0.5)
+                    Spacer()
+                    if horizontal { HeaderStatus().layoutPriority(1) }
                     Text("\((index ?? 0)+1) / \(radio.records.count)").font(.caption.monospacedDigit())
                         .lineLimit(1).opacity(index == nil ? 0 : 1).accessibilityHidden(index == nil)
                     if let openSettings, index != nil {
@@ -509,7 +510,7 @@ private struct PackPage: View {
     private var packHeat:HeatPreferences
     @AppStorage private var theme: ChargeTheme
     @AppStorage private var gauge: GaugeLayout
-    @AppStorage private var iconSize: Double
+    private var sizing: GaugeSizing
     @AppStorage private var bars: Bool
     init(radio:Radio,record:BatteryRecord?, coverInsets: EdgeInsets = EdgeInsets()) {
         self.coverInsets = coverInsets
@@ -519,7 +520,7 @@ private struct PackPage: View {
         _threshold = AppStorage(wrappedValue:25,"warning." + (record?.id.uuidString ?? "picker"))
         _ratedAh = AppStorage(wrappedValue:0.0,"ratedAh." + (record?.id.uuidString ?? "picker"))
         _gauge = AppStorage(wrappedValue:.circle,"gauge." + (record?.id.uuidString ?? "picker"))
-        _iconSize = AppStorage(wrappedValue:100.0,"iconSize." + (record?.id.uuidString ?? "picker"))
+        sizing = GaugeSizing(id:record?.id.uuidString ?? "picker")
         _bars = AppStorage(wrappedValue:true,"bars." + (record?.id.uuidString ?? "picker"))
         _theme = AppStorage(wrappedValue:.electric,"chargeTheme." + (record?.id.uuidString ?? "picker"))
         packHeat = HeatPreferences(record?.id ?? UUID())
@@ -529,11 +530,14 @@ private struct PackPage: View {
         radio.dashboard(item,ratedAh:ratedAh)
     }
     private var connecting: Bool { current && radio.active?.state != .connected }
+    private func toggleConnection(_ item:BatteryRecord) {
+        if item.brand == .redodo && !connecting {
+            radio.setRedodoLink(!current,for:item)
+        } else if current { radio.disconnect() } else { radio.reconnect(item) }
+    }
     private func connectionAction(_ title:String, _ item:BatteryRecord) -> some View {
         Button {
-            if item.brand == .redodo && !connecting {
-                radio.setRedodoLink(!current,for:item)
-            } else if current { radio.disconnect() } else { radio.reconnect(item) }
+            toggleConnection(item)
         } label: {
             SignalLamp(ready:current && radio.available,connecting:current && !radio.available,
                        pulse:current ? radio.pulse : .distantPast,failed:radio.failed)
@@ -549,7 +553,46 @@ private struct PackPage: View {
             RedodoSwitches(radio:radio,id:item.id,connected:current)
         }
     }
+    private func batteryConnection(_ item:BatteryRecord) -> some View {
+        let connectionLime = Color(red:0.63,green:0.94,blue:0.24)
+        let action = connecting ? "Cancel" : current ? "Disconnect" : "Connect"
+        let state = connecting ? "Connecting" : current ? "Connected" : "Disconnected"
+        return HStack(spacing:12) {
+            connectionAction(action,item)
+            VStack(alignment:.leading,spacing:2) {
+                Text(state).foregroundColor(connecting ? .orange : current ? connectionLime : .red)
+                    .font(.system(size:15,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.66)
+                TimelineView(.periodic(from:.now,by:0.4)) { tick in
+                    Text(radio.activityLabel(at:tick.date))
+                        .font(.caption).foregroundStyle(Color(red:0.62,green:0.68,blue:0.64))
+                        .lineLimit(1).minimumScaleFactor(0.75)
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            Button {
+                toggleConnection(item)
+            } label: {
+                Text(action).font(.system(size:13,weight:.semibold)).fixedSize()
+                    .padding(.horizontal,12).padding(.vertical,10)
+                    .foregroundStyle(current ? Color.white : Color.black)
+                    .background(current ? Color(white:0.19) : connectionLime,in:RoundedRectangle(cornerRadius:10))
+                    .frame(minHeight:44).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(!current && !radio.ready)
+        }.padding(12).frame(maxWidth:.infinity)
+         .background(LinearGradient(colors:[Color(red:0.09,green:0.13,blue:0.10),surface],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:16))
+         .overlay(RoundedRectangle(cornerRadius:16).stroke(.white.opacity(0.09)).allowsHitTesting(false))
+    }
     private func connectionCard(_ item:BatteryRecord) -> some View {
+        Group {
+            if item.brand == .anker || item.brand == .redodo {
+                batteryConnection(item)
+            } else {
+                packConnection(item)
+            }
+        }.padding(.leading,coverInsets.leading)
+         .padding(.trailing,max(0,coverInsets.trailing - 12))
+         .padding(.bottom,(item.brand == .anker || item.brand == .redodo) ? 0 : (coverInsets.trailing > 0 && headerSettings == nil ? 15 : connectionGap))
+    }
+    private func packConnection(_ item:BatteryRecord) -> some View {
         BatteryConnectionRow {
             VStack(alignment:.leading, spacing:8) {
                 Text(item.brand.rawValue.uppercased()).font(.caption.bold()).tracking(1).foregroundStyle(accent)
@@ -584,15 +627,8 @@ private struct PackPage: View {
                 }
             }.padding(.horizontal,PhoneDashboard.enabled ? 8 : 10).padding(.vertical,PhoneDashboard.enabled ? 6 : 16).frame(maxWidth:.infinity,alignment:.leading)
              .background(surface,in:RoundedRectangle(cornerRadius:18))
-            if item.brand == .redodo {
-                RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true).frame(maxWidth:.infinity)
-            } else if item.brand == .anker {
-                StationPanel(radio:radio,id:item.id,celsius:useCelsius,lane:.controls,swipe:false,outputsOnly:true)
-                    .frame(maxWidth:.infinity)
-            }
-        }.padding(.leading,coverInsets.leading)
-                             .padding(.trailing,max(0,coverInsets.trailing - 12))
-                             .padding(.bottom,coverInsets.trailing > 0 && headerSettings == nil ? 15 : connectionGap)
+
+        }
     }
     var current: Bool { record != nil && radio.active?.identifier == record?.id }
     var body: some View {
@@ -632,7 +668,8 @@ private struct PackPage: View {
                 return min(19,max(13,13 + (phoneHeight - 650) / 5))
             }
             if cover || shortLandscape { return 8 }
-            if lane == .controls && (record?.brand == .anker || record?.brand == .redodo) { return 24 }
+            if lane == .controls && record?.brand == .redodo { return 16 }
+            if lane == .controls && record?.brand == .anker { return 24 }
             if lane == .combined && pinnedHeader && insidePortrait && record?.brand == .anker { return 17 }
             return lane == .combined && !pinnedHeader ? 16 : 12
         }()
@@ -642,7 +679,7 @@ private struct PackPage: View {
                     ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(coverInsets).padding(landscapeHeaderInsets)
                 }
                 if let item = record {
-                    if lane != .details && (!wide || item.brand == .anker || dashboard(item) == nil) { connectionCard(item) }
+                    if lane != .details && (!wide || item.brand == .anker || item.brand == .redodo || dashboard(item) == nil) { connectionCard(item) }
                 } else {
                     VStack(alignment:.leading,spacing:12) {
                         Text("Your batteries").font(.title2.bold())
@@ -667,7 +704,12 @@ private struct PackPage: View {
                         let display = dashboard(item)
                         if let sample = display {
                             let history = Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id),compact:swipe).card(vertical:swipe ? 6 : 16)
-                            if lane == .details && (!shortLandscape || item.brand != .redodo) { history }
+                            if lane == .details {
+                                if item.brand == .redodo {
+                                    IndicatorRow(sample:sample,cached:!live,id:item.id)
+                                }
+                                if !shortLandscape || item.brand != .redodo { history }
+                            }
                             if lane != .details, live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
@@ -688,13 +730,21 @@ private struct PackPage: View {
                             }
                             if lane != .details {
                                 layout {
-                                    if wide { connectionCard(item).frame(maxWidth:.infinity) }
+                                    if wide && item.brand != .redodo { connectionCard(item).frame(maxWidth:.infinity) }
                                     ChargeCard(heat:packHeat.range,sample:sample,coldLimit:item.brand == .redodo ? packHeat.range.high : nil,live:live,surgeStart:radio.surge.start,limit:item.brand == .redodo ? 100 : Double(ampLimit)).frame(maxWidth:.infinity)
                                         .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
                                 }
                             }
-                            let showIndicators = item.brand == .redodo && !shortLandscape ? lane != .details : lane != .controls
-                            if showIndicators {
+                            if item.brand == .redodo {
+                                if lane == .controls {
+                                    RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true)
+                                } else if lane == .combined {
+                                    VStack(spacing:PackTile.gap) {
+                                        RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true)
+                                        IndicatorRow(sample:sample,cached:!live,id:item.id)
+                                    }
+                                }
+                            } else if lane != .controls {
                                 IndicatorRow(sample:sample,cached:!live,id:item.id)
                                     .padding(.bottom,lane == .details ? connectionGap : 0)
                             }
@@ -755,6 +805,7 @@ private struct PackPage: View {
                             }.frame(maxWidth: .infinity, alignment: .center).card()
                         }
                         if lane != .details && display == nil && item.brand == .redodo {
+                            RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true).frame(maxWidth:.infinity)
                             controlNotices(item)
                         }
                         if lane != .details && (item.brand == .epoch || item.brand == .elite) {
@@ -785,7 +836,7 @@ private struct PackPage: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .environment(\.chargeTheme,theme)
-        .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,scale:iconSize / 100,insideScreen:insidePortrait || (splitDashboard && !shortLandscape)))
+        .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,scale:sizing.size(for:gauge).wrappedValue / 100,ringWidth:sizing.ringWidth,insideScreen:insidePortrait || (splitDashboard && !shortLandscape)))
 
     }
     // Divide extra landscape height between the top and bottom of three rows.
@@ -896,10 +947,40 @@ private struct BatteryPicker: View {
 enum GaugeLayout: String, CaseIterable {
     case circle = "Circle", horizontal = "Horizontal", cells = "Cells"
 }
+struct GaugeSizing: DynamicProperty {
+    @AppStorage private var horizontal:Double
+    @AppStorage private var circle:Double
+    @AppStorage private var cells:Double
+    @AppStorage var ringWidth:Double
+
+    init(id:String, store:UserDefaults = .standard) {
+        // Only the layout in use at upgrade inherits the old shared adjustment.
+        let previous = GaugeLayout(rawValue:store.string(forKey:"gauge." + id) ?? "") ?? .circle
+        if let old = store.object(forKey:"iconSize." + id) as? Double {
+            let key = "iconSize." + previous.rawValue + "." + id
+            if store.object(forKey:key) == nil { store.set(old,forKey:key) }
+            store.removeObject(forKey:"iconSize." + id)
+        }
+        _horizontal = AppStorage(wrappedValue:110,"iconSize.Horizontal." + id,store:store)
+        _circle = AppStorage(wrappedValue:105,"iconSize.Circle." + id,store:store)
+        _cells = AppStorage(wrappedValue:100,"iconSize.Cells." + id,store:store)
+        _ringWidth = AppStorage(wrappedValue:10,"ringWidth." + id,store:store)
+    }
+
+    func size(for layout:GaugeLayout) -> Binding<Double> {
+        switch layout {
+        case .horizontal: return $horizontal
+        case .circle: return $circle
+        case .cells: return $cells
+        }
+    }
+}
+
 struct GaugeChoice: EnvironmentKey {
     let layout: GaugeLayout
     let bars: Bool
     var scale: CGFloat = 1
+    var ringWidth: CGFloat = 10
     var insideScreen = false
     static let defaultValue = GaugeChoice(layout:.circle,bars:true)
 }
@@ -1140,6 +1221,7 @@ private struct IceFront: Shape {
 }
 
 private struct FrostLayer:View {
+    @Environment(\.gaugeStyle) private var gauge
     enum Direction { case up, across, ring }
     let direction:Direction
     let amount:Double
@@ -1171,7 +1253,7 @@ private struct FrostLayer:View {
             switch direction {
             case .ring:
                 Circle().trim(from:0,to:0.82*coverage)
-                    .stroke(style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(122.4)).padding(5)
+                    .stroke(style:StrokeStyle(lineWidth:gauge.ringWidth,lineCap:.round)).rotationEffect(.degrees(122.4)).padding(gauge.ringWidth/2)
             case .up,.across:
                 IceFront(depth:coverage,across:direction == .across)
             }
@@ -1288,7 +1370,9 @@ struct ChargeDial: View {
                                     .font(.system(size:diameter*0.21,weight:.bold,design:.rounded))
                                     .monospacedDigit()
                             }
-                            Text(status).font(.system(size:diameter*(duration == nil ? 0.12 : 0.085),weight:.bold))
+                            if !status.isEmpty {
+                                Text(status).font(.system(size:diameter*(duration == nil ? 0.12 : 0.085),weight:.bold))
+                            }
                         }.foregroundStyle(tint)
                     }
                 }
@@ -1305,7 +1389,7 @@ struct ChargeDial: View {
                     }
                 } else { wide(level,tint) }
                 Text(percent.map { "\($0)%" } ?? "—").font(.system(size:diameter*0.21,weight:.bold,design:.rounded)).foregroundStyle(tint)
-                Text([duration,status].compactMap { $0 }.joined(separator:" "))
+                Text([duration,status.isEmpty ? nil : status].compactMap { $0 }.joined(separator:" "))
                     .font(.system(size:diameter*0.083,weight:.bold)).lineLimit(1).minimumScaleFactor(0.6)
                     .frame(width:diameter)
             }.frame(width:diameter*1.68,height:diameter*1.12).accessibilityElement(children:.combine)
@@ -1356,9 +1440,9 @@ struct ChargeDial: View {
     }
     private func circle(_ level:Double) -> some View {
         ZStack {
-            Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:10,lineCap:.round)).rotationEffect(.degrees(122.4))
+            Circle().trim(from:0,to:0.82).stroke(Color.secondary.opacity(0.22),style:StrokeStyle(lineWidth:gauge.ringWidth,lineCap:.round)).rotationEffect(.degrees(122.4))
             let ring = Circle().trim(from:0,to:0.82 * level)
-            let style = StrokeStyle(lineWidth:10,lineCap:.round)
+            let style = StrokeStyle(lineWidth:gauge.ringWidth,lineCap:.round)
             if let surgeStart, flow == .discharging {
                 TimelineView(.animation(minimumInterval:1.0/24,paused:phase != .active)) { tick in
                     let elapsed = max(0,tick.date.timeIntervalSince(surgeStart))
@@ -1371,7 +1455,7 @@ struct ChargeDial: View {
                 ring.stroke(tint,style:style).rotationEffect(.degrees(122.4)).opacity(level > 0 ? 1 : 0)
             }
             if icy {
-                FrostLayer(direction:.ring,amount:frost,thaw:flow == .charging || (flow != .offline && heating)).padding(-5)
+                FrostLayer(direction:.ring,amount:frost,thaw:flow == .charging || (flow != .offline && heating)).padding(-gauge.ringWidth/2)
             }
             if !reduceMotion && phase == .active && flow.moving && load > 0 && level > 0 {
                 FlowMarkers(level:level,charging:flow == .charging,rate:surgeStart == nil ? DialFlow.rate(load) : 1.7,color:tint)
@@ -1383,10 +1467,12 @@ struct ChargeDial: View {
                 if let duration {
                     Text(duration).font(.system(size:diameter*0.105,weight:.semibold,design:.rounded)).monospacedDigit()
                 }
-                Text(status).font(.system(size:diameter*0.085,weight:.bold)).foregroundStyle(.secondary)
+                if !status.isEmpty {
+                    Text(status).font(.system(size:diameter*0.085,weight:.bold)).foregroundStyle(.secondary)
+                }
             }.lineLimit(1).minimumScaleFactor(0.55).padding(.horizontal,10)
             Image(systemName:"bolt.fill").font(.system(size:diameter*0.12,weight:.bold)).foregroundStyle(tint).offset(y:diameter*0.41)
-        }.frame(width:diameter,height:diameter)
+        }.padding(max(0,(gauge.ringWidth - 10)/2)).frame(width:diameter,height:diameter)
         .accessibilityElement(children:.combine)
     }
 }
@@ -1414,6 +1500,30 @@ private struct ChargeCard: View {
     }
 }
 
+private struct PackTile: View {
+    static let gap:CGFloat = 4
+    static var height:CGFloat { PhoneDashboard.enabled ? 64 : 72 }
+    let icon:String
+    let title:String
+    let value:String
+    let tint:Color
+    var emphasized = false
+    var body:some View {
+        let shape = RoundedRectangle(cornerRadius:11)
+        VStack(spacing:4) {
+            Image(systemName:icon).font(.system(size:18,weight:.semibold))
+                .frame(height:20).foregroundStyle(tint).accessibilityHidden(true)
+            Text(title).font(.caption2.bold())
+            Text(value).font(.caption2.monospacedDigit()).foregroundStyle(tint)
+        }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal,2)
+         .frame(minWidth:0,maxWidth:.infinity,minHeight:Self.height)
+         .background(surface,in:shape)
+         .overlay(shape.fill(tint.opacity(emphasized ? 0.13 : 0.045)))
+         .overlay(shape.stroke(tint.opacity(emphasized ? 0.65 : 0.20)))
+         .contentShape(shape)
+    }
+}
+
 private struct EmergencyControl: View {
     var quick = false
     @ObservedObject var radio:Radio
@@ -1428,7 +1538,7 @@ private struct EmergencyControl: View {
                     let confirming = ready && intent != nil && radio.validIntent(intent)
                     VStack(spacing:4) {
                         if confirming {
-                            Text("Restore power?").font(.caption.bold())
+                            Text(quick ? "Emergency Discharge?" : "Restore power?").font(.caption.bold())
                             Text("Loads off?").font(.caption2)
                             (quick ? AnyLayout(VStackLayout(spacing:6)) : AnyLayout(HStackLayout(spacing:6))) {
                                 Button { intent = nil } label: {
@@ -1449,16 +1559,20 @@ private struct EmergencyControl: View {
                             Button {
                                 if ready { intent = radio.armRecovery(id) }
                             } label: {
-                                VStack(spacing:4) {
-                                    if !quick { Image(systemName:"bolt.shield.fill").font(.title2) }
-                                    Text(quick ? "Emergency\nDischarge" : "Emergency Discharge").font(quick ? .caption.bold() : .subheadline.bold()).lineLimit(quick ? 2 : 1).minimumScaleFactor(0.65).padding(.horizontal,quick ? 6 : 4)
-                                    if ready && !quick { Text("Review").font(.caption2) }
-                                }.frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112).contentShape(Rectangle())
+                                if quick {
+                                    PackTile(icon:"bolt.shield.fill",title:"Override",value:ready ? "Review" : "—",tint:ready ? alertRed : .gray)
+                                } else {
+                                    VStack(spacing:4) {
+                                        Image(systemName:"bolt.shield.fill").font(.title2)
+                                        Text("Emergency Discharge").font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.65).padding(.horizontal,4)
+                                        if ready { Text("Review").font(.caption2) }
+                                    }.frame(maxWidth:.infinity,minHeight:112).contentShape(Rectangle())
+                                }
                             }.disabled(!ready)
                         }
-                    }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
+                    }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:quick ? PackTile.height : 112)
                     .buttonStyle(.plain).foregroundStyle(ready ? alertRed : Color.gray)
-                    .background((ready ? alertRed : Color.gray).opacity(ready ? 0.22 : 0.12),in:RoundedRectangle(cornerRadius:14))
+                    .background((ready ? alertRed : Color.gray).opacity(quick && !confirming ? 0 : (ready ? 0.22 : 0.12)),in:RoundedRectangle(cornerRadius:14))
                     .onChange(of:phase) { _,_ in intent = nil }
                     .onDisappear { intent = nil }
                 }
@@ -1487,7 +1601,7 @@ private struct RedodoSwitches: View {
         let title = wake ? "Wake" : reserve ? (quick ? "Reserve" : "Power Reserve") : "Discharge"
         let color = wake ? signalBlue : reserve ? startOrange : lime
         let ready = connected && phase == .active && state != nil && (!wake || state == false) && radio.canSwitch(id,reserve:reserve,target:state == false)
-        let activeTint = quick && (!ready || (!wake && state != true)) ? Color.gray : color
+        let activeTint = ready ? color : Color.gray
         let shape = RoundedRectangle(cornerRadius:15)
         return Group {
             if let action = pending, action.reserve == reserve, action.wake == wake, action.expires > now, state == !action.target {
@@ -1509,19 +1623,25 @@ private struct RedodoSwitches: View {
                                 .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
                         }.disabled(!ready).accessibilityLabel("Confirm " + title + (action.target ? " on" : " off"))
                     }.font(.system(size:18,weight:.bold)).buttonStyle(.plain)
-                }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
+                }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? PackTile.height : 112)
                     .background(surface,in:shape).overlay(shape.stroke(action.target ? lime.opacity(0.5) : Color.red.opacity(0.55)))
             } else {
                 Button {
                     guard ready, let state else { return }
                     pending = Intent(reserve:reserve,wake:wake,target:!state,expires:Date().addingTimeInterval(12))
                 } label: {
-                    VStack(spacing:quick ? 2 : 7) {
-                        if !quick { Image(systemName:wake ? "sunrise.fill" : reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color) }
-                        Text(title).foregroundStyle(quick ? activeTint : Color.primary).font(quick ? .caption.bold() : .subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
-                        if !wake, let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(quick ? Color.white : color) }
-                    }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
-                        .outputButtonSurface(activeTint,quick:quick)
+                    let icon = wake ? "sunrise.fill" : reserve ? "battery.25percent" : "bolt.horizontal.fill"
+                    if quick {
+                        let value = wake ? (ready ? "Ready" : "—") : (state.map { $0 ? "ON" : "OFF" } ?? "—")
+                        PackTile(icon:icon,title:title,value:value,tint:activeTint,emphasized:ready && !wake && state == true)
+                    } else {
+                        VStack(spacing:7) {
+                            Image(systemName:icon).font(.title3).foregroundStyle(color)
+                            Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
+                            if !wake, let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(color) }
+                        }.padding(10).frame(maxWidth:.infinity,minHeight:112)
+                            .outputButtonSurface(color,quick:false)
+                    }
                 }.buttonStyle(.plain).disabled(!ready).accessibilityHint("Requires confirmation")
             }
         }.onChange(of:state) { _,_ in if pending?.reserve == reserve { pending = nil } }
@@ -1551,12 +1671,10 @@ private struct RedodoSwitches: View {
                                 control(reserve,state:reserve ? r?.reserveEnabled : r?.dischargeEnabled,now:tick.date,wake:focus == "Wake")
                             }
                         } else if quick {
-                            HStack(spacing:5) {
+                            HStack(spacing:PackTile.gap) {
+                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date,wake:true)
                                 control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date)
                                 control(true,state:fresh ? r?.reserveEnabled : nil,now:tick.date)
-                            }
-                            HStack(spacing:5) {
-                                control(false,state:fresh ? r?.dischargeEnabled : nil,now:tick.date,wake:true)
                                 VStack {
                                     EmergencyControl(quick:true,radio:radio,id:id,connected:connected && (pending?.expires ?? .distantPast) <= tick.date)
                                 }.frame(maxWidth:.infinity)
@@ -1600,7 +1718,7 @@ private struct PowerPanel: View {
         Control("Power Reserve","battery.25percent",startOrange,"Redodo describes a starting reserve of about 25%. Confirm changes below."),
         Control("Self-Heating","thermometer.medium",startOrange,"Self-heating is automatic. This indicator is read-only."),
         Control("Cutoff","battery.0percent",.cyan,"The controller cutoff is separate from the warning in Settings. An adjustable cutoff has not been confirmed."),
-        Control("Override","bolt.shield.fill",alertRed,"Redodo calls this Emergency Discharge. Review the Emergency Discharge button beside the connection card after resolving the cutoff."),
+        Control("Override","bolt.shield.fill",alertRed,"Redodo calls this Emergency Discharge. Review the Override button below the battery after resolving the cutoff."),
         Control("Turn off","power",Color(red:1,green:0.30,blue:0.31),"Turn Off is in Redodo. Disconnecting Bluetooth here leaves the battery powered as before.")
     ]
     var body: some View {
@@ -1682,26 +1800,17 @@ private struct IndicatorRow: View {
     var body: some View {
         let items = (sample.redodo?.indicators(heat:heat.range, live:!cached) ?? sample.indicators).dashboardOrder
         VStack(alignment:.leading, spacing:10) {
-            HStack(spacing:4) {
+            HStack(spacing:PackTile.gap) {
                 ForEach(items.indices, id: \.self) { index in
                     let item = items[index]
                     let tint = self.tint(for:item)
-                    let shape = RoundedRectangle(cornerRadius:11)
                     Button {
                         withAnimation(.easeInOut(duration:0.2)) {
                             selection = selection == index ? nil : index
                         }
                     } label: {
-                        VStack(spacing:5) {
-                            Image(systemName:item.icon).font(.system(size:18,weight:.semibold)).foregroundStyle(tint)
-                            Text(item.name).font(.caption2.bold())
-                            Text(item.value).font(.caption2.monospacedDigit()).foregroundStyle(tint)
-                        }.lineLimit(1).minimumScaleFactor(0.6)
-                         .frame(maxWidth:.infinity).padding(.vertical,PhoneDashboard.enabled ? 6 : 10)
-                         .background(surface,in:shape)
-                         .overlay(shape.fill(tint.opacity(selection == index ? 0.13 : 0.045)))
-                         .overlay(shape.stroke(tint.opacity(selection == index ? 0.65 : 0.20)))
-                         .opacity(cached ? 0.7 : 1)
+                        PackTile(icon:item.icon,title:item.name,value:item.value,tint:tint,emphasized:selection == index)
+                            .opacity(cached ? 0.7 : 1)
                     }.buttonStyle(.plain).accessibilityHint("Show details")
                 }
             }
@@ -1893,6 +2002,16 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     var records:[BatteryRecord] { fleet.records }
     var manuallyDisconnected = false
     var resumeID: UUID?
+    private var lastCommand = Date.distantPast
+    private var lastIncoming = Date.distantPast
+    func activityLabel(at date:Date) -> String {
+        guard ready else { return status }
+        guard active != nil else { return "Ready" }
+        if failed && pulse >= max(lastCommand,lastIncoming) { return status }
+        if date.timeIntervalSince(lastCommand) < 0.8 { return "Sending command…" }
+        if date.timeIntervalSince(lastIncoming) < 1.4 { return "Receiving data…" }
+        return "Ready"
+    }
     @Published var pulse = Date.distantPast
     @Published var failed = false
     func signal(_ error:Bool) {
@@ -2063,7 +2182,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         snapshots[item.id] = nil
         epochCache[item.id] = nil
         cellCache[item.id] = nil
-        for key in ["snapshot.","epoch.","elite.","ratedAh.","cells.","warning.","ampLimit.","heatLow.","heatHigh.","heatMinimum.","chargeTheme.","gauge.","iconSize.","bars."] { UserDefaults.standard.removeObject(forKey:key + item.id.uuidString) }
+        for key in ["snapshot.","epoch.","elite.","ratedAh.","cells.","warning.","ampLimit.","heatLow.","heatHigh.","heatMinimum.","chargeTheme.","gauge.","iconSize.","iconSize.Circle.","iconSize.Horizontal.","iconSize.Cells.","ringWidth.","bars."] { UserDefaults.standard.removeObject(forKey:key + item.id.uuidString) }
 
         UserDefaults.standard.removeObject(forKey: "name." + item.id.uuidString)
         if UserDefaults.standard.string(forKey:"lastID") == item.id.uuidString {
@@ -2147,6 +2266,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
             stationNotice = "Send failed"
             return
         }
+        lastCommand = Date()
         stationNotice = "Command sent"
         if [70,76,82].contains(op) {
             DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
@@ -2301,6 +2421,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         let bytes = Data([0,0,4,1,0x18,0x55,0xaa,0x1c])
         signal(false)
         logPacket("TX FFE2",bytes)
+        lastCommand = Date()
         p.writeValue(bytes,for:output,type:.withResponse)
         DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self, self.sentRecovery == key else { return }
@@ -2398,6 +2519,7 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
         signal(false)
         logPacket("TX FFE2",bytes)
+        lastCommand = Date()
         p.writeValue(bytes,for:output,type:.withResponse)
         DispatchQueue.main.asyncAfter(deadline:.now()+10) { [weak self] in
             guard let self, self.pendingSwitch?.token == token else { return }
@@ -2408,6 +2530,8 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
     }
     @Published var active: CBPeripheral? {
         didSet {
+            lastCommand = .distantPast
+            lastIncoming = .distantPast
             if capturing {
                 recorder?.stop()
                 captureStatus = "Armed · connect to record"
@@ -2852,6 +2976,9 @@ final class Radio: NSObject, ObservableObject, CBPeripheralDelegate {
         }
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
+        if p === active, error == nil, c.value?.isEmpty == false, c === input || capturing {
+            lastIncoming = Date()
+        }
         if capturing {
             guard p === active, let recorder, error == nil, let bytes = c.value,
                   c.properties.contains(.notify) || c.properties.contains(.indicate) else { return }
@@ -3312,7 +3439,7 @@ struct Dashboard {
         let hours = n / 60
         let days = hours >= 24 ? "\(hours/24)d " : ""
         let duration = days + "\(hours%24)h " + String(format:"%02dm",n%60)
-        return (duration, amps > 0 ? "TO FULL" : reserve ? "TO RESERVE" : "LEFT")
+        return (duration, amps > 0 ? "TO FULL" : reserve ? "TO RESERVE" : "")
     }
     var capacityValid:Bool { redodo?.capacityValid ?? (full > 0) }
     var estimatedRemaining:Double { full * Double(percent) / 100 }

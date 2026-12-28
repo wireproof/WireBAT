@@ -113,10 +113,16 @@ struct StatusWidgetView:View {
         }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
     }
     func summary(_ pack:WidgetPack) -> some View {
-        VStack(alignment:.leading,spacing:6) {
+        VStack(alignment:.leading,spacing:pack.eta == nil ? 6 : 2) {
             Label(pack.name,systemImage:"battery.100percent.bolt").font(.subheadline.bold()).lineLimit(1)
             Text(pack.charge).contentTransition(.numericText()).font(.system(size:38,weight:.bold,design:.rounded)).foregroundStyle(lime)
                 .frame(maxWidth:.infinity,alignment:pack.redodo ? .center : .leading)
+            #if os(iOS)
+            if let eta = pack.eta {
+                Text(eta).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                    .frame(maxWidth:.infinity,alignment:pack.redodo ? .center : .leading)
+            }
+            #endif
             if let percent = pack.percent { ProgressView(value:Double(percent),total:100).tint(lime) }
             #if os(iOS)
             if family == .systemSmall {
@@ -216,7 +222,7 @@ struct StatusWidgetView:View {
                 case .systemSmall: summary(pack)
                 default:
                     VStack(spacing:12) {
-                        if let options = entry.options, options.face != nil || options.panel != nil {
+                        if let options = entry.options, options.face != nil || options.panel != nil || options.hasControl {
                             SplitBattery(pack:pack,options:options,defaultCircle:false,defaultControls:pack.redodo)
                                 .frame(maxHeight:family == .systemLarge ? 150 : .infinity)
                         } else {
@@ -293,17 +299,30 @@ enum BatteryFace:String, AppEnum {
     static var caseDisplayRepresentations: [BatteryFace:DisplayRepresentation] = [.circle:"Circle",.bar:"Bar"]
 }
 enum RightPanel:String, AppEnum {
-    case stats, controls
+    case stats, controls, mixed
     static var typeDisplayRepresentation: TypeDisplayRepresentation = "Right Side"
-    static var caseDisplayRepresentations: [RightPanel:DisplayRepresentation] = [.stats:"Stats",.controls:"Controls"]
+    static var caseDisplayRepresentations: [RightPanel:DisplayRepresentation] = [.stats:"Stats",.controls:"Controls preset",.mixed:"Mixed"]
 }
 enum Stat: String, AppEnum {
-    case charge, input, output, power, volts, temperature, board, duration
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Statistic"
+    case charge, input, output, power, volts, temperature, board, duration, ac, dc, wake, discharge, reserve, emergency
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Stat or control"
     static var caseDisplayRepresentations: [Stat:DisplayRepresentation] = [
         .charge:"Charge", .input:"Input", .output:"Output", .power:"Net power",
-        .volts:"Voltage", .temperature:"Temperature", .board:"BMS temperature", .duration:"Anker time remaining"
+        .volts:"Voltage", .temperature:"Temperature", .board:"BMS temperature", .duration:"Time remaining",
+        .ac:"Anker · AC", .dc:"Anker · DC", .wake:"Redodo · Wake", .discharge:"Redodo · Discharge",
+        .reserve:"Redodo · Reserve", .emergency:"Redodo · Override"
     ]
+    var control:(key:String,icon:String,color:Color,anker:Bool)? {
+        switch self {
+        case .ac: return ("AC","poweroutlet.type.b",.green,true)
+        case .dc: return ("DC","car.fill",.cyan,true)
+        case .wake: return ("Wake","sunrise.fill",.blue,false)
+        case .discharge: return ("Discharge","bolt.horizontal.fill",.green,false)
+        case .reserve: return ("Reserve","battery.25percent",.orange,false)
+        case .emergency: return ("Emergency","bolt.shield.fill",.red,false)
+        default: return nil
+        }
+    }
     func reading(_ p:WidgetPack) -> (String,String,Color) {
         switch self {
         case .charge: return ("Charge",p.charge,.green)
@@ -313,7 +332,8 @@ enum Stat: String, AppEnum {
         case .volts: return ("Voltage",p.voltage,.cyan)
         case .temperature: return ("Temp",p.temperature(p.cell),.orange)
         case .board: return ("BMS",p.temperature(p.board),.orange)
-        case .duration: return (p.charging == true ? "To full" : "Runtime",p.duration ?? "—",.mint)
+        case .duration: return (p.durationTitle,p.duration ?? "—",.mint)
+        default: return (control?.key ?? "Control","Unavailable",.secondary)
         }
     }
 }
@@ -334,6 +354,7 @@ struct MetricEntry:TimelineEntry {
     let date = Date()
     let pack:WidgetPack?
     let stats:[Stat]
+    var hasControl:Bool { stats.contains { $0.control != nil } }
     var face:BatteryFace? = nil
     var panel:RightPanel? = nil
 }
@@ -368,7 +389,7 @@ private struct SplitBattery:View {
         let classic = StatusWidgetView(entry:Snapshot(packs:[p]))
         let showBattery = family != .systemSmall
         let circle = showBattery && (options.face.map { $0 == .circle } ?? defaultCircle)
-        let controls = showBattery && (p.station || p.redodo) && (options.panel.map { $0 == .controls } ?? defaultControls)
+        let controls = !options.hasControl && showBattery && (p.station || p.redodo) && (options.panel.map { $0 == .controls } ?? defaultControls)
                     HStack(spacing:12) {
                         if circle {
                             ZStack {
@@ -377,10 +398,11 @@ private struct SplitBattery:View {
                                     .stroke(Color(red:0.19,green:0.93,blue:0.33),style:StrokeStyle(lineWidth:8,lineCap:.round))
                                     .rotationEffect(.degrees(-90))
                                 VStack(spacing:2) {
-                                    if controls {
+                                    if controls || options.hasControl || options.panel == .mixed {
                                         Text(p.name).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.7)
                                     }
                                     Text(p.charge).contentTransition(.numericText()).font(.title2.bold())
+                                    if let eta = p.eta { Text(eta).font(.caption2.bold()).padding(.horizontal,5) }
                                 }.padding(.horizontal,12)
                             }.animation(.easeInOut(duration:0.65),value:p.percent).aspectRatio(1,contentMode:.fit).padding(5)
                         } else if showBattery {
@@ -398,16 +420,21 @@ private struct SplitBattery:View {
                             }
                         } else {
                         VStack(spacing:4) {
-                            if circle || !showBattery { Text(p.name).font(.caption.bold()) }
+                            if !showBattery || (circle && !options.hasControl && options.panel != .mixed) { Text(p.name).font(.caption.bold()) }
                             ForEach(0..<2,id:\.self) { row in
                                 HStack(spacing:4) {
                                     ForEach(0..<2,id:\.self) { col in
-                                        let reading = options.stats[row*2+col].reading(p)
-                                        VStack(spacing:1) {
-                                            Text(reading.0).font(.caption2).foregroundStyle(.secondary)
-                                            Text(reading.1).contentTransition(.numericText()).font(.subheadline.bold()).foregroundStyle(reading.2)
-                                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                                            .background(reading.2.opacity(0.11),in:RoundedRectangle(cornerRadius:9))
+                                        let slot = options.stats[row*2+col]
+                                        if let c = slot.control, let id = p.id, showBattery, c.anker ? p.station : p.redodo {
+                                            classic.shortcut(id,c.key,c.icon,c.color)
+                                        } else {
+                                            let reading = slot.reading(p)
+                                            VStack(spacing:1) {
+                                                Text(reading.0).font(.caption2).foregroundStyle(.secondary)
+                                                Text(reading.1).contentTransition(.numericText()).font(.subheadline.bold()).foregroundStyle(reading.2)
+                                            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                                                .background(reading.2.opacity(0.11),in:RoundedRectangle(cornerRadius:9))
+                                        }
                                     }
                                 }
                             }
@@ -426,7 +453,7 @@ private func metricConfiguration(ring:Bool) -> some WidgetConfiguration {
             }.widgetURL(batteryURL(entry.pack)).privacySensitive().containerBackground(for:.widget) { Color(red:0.055,green:0.075,blue:0.065) }
              .environment(\.colorScheme,.dark)
         }.configurationDisplayName(ring ? "Charge Dial" : "Battery Tiles")
-         .description("Choose a battery, display and stats or controls. Controls require a supported battery and a medium widget.")
+         .description("Choose Mixed to combine stats and control shortcuts in four slots. Controls require a compatible battery and a medium widget.")
          .supportedFamilies(ring ? [.systemMedium] : [.systemSmall,.systemMedium])
 }
 #endif

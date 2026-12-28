@@ -368,6 +368,11 @@ struct StationPanel: View {
             .background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:9))
             .frame(height:44).contentShape(Rectangle())
     }
+    private var inlineConfirm: Bool { !outputsOnly || PhoneDashboard.enabled }
+    private var outputHeight: CGFloat {
+        if outputsOnly { return PhoneDashboard.enabled ? 52 : 62 }
+        return PhoneDashboard.enabled ? 44 : 49
+    }
     func output(_ op:Int,_ title:String,_ key:Int,_ tint:Color,_ now:Date,live:Bool) -> some View {
         let state = latest?.values[Radio.stationKey(op)]
         let on = state == 1
@@ -378,17 +383,17 @@ struct StationPanel: View {
             if let change = pending, change.op == op, change.expiry > now,
                change.session == radio.stationSession, change.expected == state {
                 VStack(spacing:0) {
-                    if !PhoneDashboard.enabled {
+                    if !inlineConfirm {
                         Text("Confirm?")
                             .font(.system(size:14,weight:.semibold)).foregroundStyle(.white)
                             .frame(height:18).offset(y:4)
                             .accessibilityLabel("Confirm " + change.title + "?")
                     }
-                    HStack(spacing:PhoneDashboard.enabled ? 3 : 8) {
+                    HStack(spacing:inlineConfirm ? 3 : 8) {
                         Button { pending = nil } label: {
                             confirmationIcon("xmark", .white)
                         }.accessibilityLabel("Cancel")
-                        if PhoneDashboard.enabled {
+                        if inlineConfirm {
                             Text(change.title + "?").font(.caption2.bold()).foregroundStyle(.white)
                                 .lineLimit(1).minimumScaleFactor(0.75).frame(width:42)
                         }
@@ -400,8 +405,8 @@ struct StationPanel: View {
                             confirmationIcon("checkmark", lime)
                         }.accessibilityLabel("Confirm " + change.title)
                     }.buttonStyle(.plain)
-                }.padding(.horizontal,PhoneDashboard.enabled ? 5 : 10)
-                    .frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
+                }.padding(.horizontal,inlineConfirm ? 5 : 10)
+                    .frame(maxWidth:.infinity).frame(height:outputHeight)
                     .background(Color(white:0.075),in:shape)
                     .overlay(shape.strokeBorder(lime.opacity(0.55),lineWidth:1))
             } else {
@@ -415,7 +420,7 @@ struct StationPanel: View {
                         Text(reading(key))
                             .font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white)
                             .lineLimit(1).minimumScaleFactor(0.65)
-                    }.padding(.horizontal,PhoneDashboard.enabled ? 12 : 28).frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
+                    }.padding(.horizontal,inlineConfirm ? 12 : 28).frame(maxWidth:.infinity).frame(height:outputHeight)
                      .outputButtonSurface(ready ? tint : Color.gray,
                                           fill:ready ? (on ? 0.19 : 0) : 0.025,
                                           border:ready ? (on ? 0.5 : 0.36) : 0.12)
@@ -423,7 +428,7 @@ struct StationPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Requires confirmation")
             }
-        }.frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
+        }.frame(maxWidth:.infinity).frame(height:outputHeight)
          .tint(color).disabled(state != 0 && state != 1)
     }
     var quickOutputs:some View {
@@ -460,9 +465,19 @@ struct StationPanel: View {
     var body:some View {
         if outputsOnly { quickOutputs } else { dashboard }
     }
+    private func powerRow(_ key:Int,_ title:String,_ symbol:String,_ tint:Color) -> some View {
+        HStack(spacing:4) {
+            Image(systemName:symbol).accessibilityHidden(true)
+            Text(title)
+            Spacer(minLength:0)
+            Text(reading(key)).font(.headline.monospacedDigit()).foregroundStyle(.white)
+        }.foregroundStyle(tint).font(.subheadline.weight(.medium))
+         .lineLimit(1).minimumScaleFactor(0.7).frame(height:outputHeight)
+         .accessibilityElement(children:.combine)
+    }
     private var portInset: CGFloat {
-        guard PhoneDashboard.enabled else { return short ? 5 : 12 }
-        return short ? 10 + max(0,phoneHeight-286)/4 : 10
+        guard PhoneDashboard.enabled else { return short ? 2 : 12 }
+        return short ? 2.5 + max(0,phoneHeight-286)/4 : 10
     }
     @ViewBuilder private var dashboard:some View {
         let history = StationGraph(compact:swipe,celsius:celsius,points:radio.logs[id] ?? []).card(vertical:swipe ? 6 : 16)
@@ -471,7 +486,7 @@ struct StationPanel: View {
                 TimelineView(.periodic(from:.now,by:1)) { tick in
                     let duration = radio.station?.dialTime(at:tick.date)
                     ChargeDial(diameter:diameter,percent:latest?.percent,
-                               status:duration == nil ? stationStatus : (radio.station?.values[0xba] == 2 ? "TO FULL" : "LEFT"),
+                               status:duration == nil ? stationStatus : (radio.station?.values[0xba] == 2 ? "TO FULL" : ""),
                                duration:duration,
                                load:DialFlow.stationLoad(radio.station?.values ?? [:]),
                                flow:DialFlow(state:stationStatus,live:radio.stationReady,
@@ -481,13 +496,13 @@ struct StationPanel: View {
             .historySwipeZone(swipe,showingHistory:historyVisible,graph:history)
         }
         if short ? lane != .controls : lane != .details {
-            HStack {
-                ForEach([173,174],id:\.self) { k in
-                    VStack(alignment:.center,spacing:8) {
-                        Label(k == 173 ? "Input" : "Output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
-                        Text(reading(k)).font(.title2.bold().monospacedDigit())
-                    }.frame(maxWidth:.infinity,alignment:.center).card(vertical:PhoneDashboard.enabled ? 8 : 16)
-                }
+            HStack(spacing:8) {
+                VStack(spacing:0) {
+                    powerRow(174,"Output","arrow.up.right",.cyan)
+                    Divider().frame(height:6)
+                    powerRow(173,"Input","arrow.down.left",lime)
+                }.padding(.horizontal,10).frame(maxWidth:.infinity).background(Color(red:0.072,green:0.089,blue:0.081),in:RoundedRectangle(cornerRadius:16))
+                quickOutputs.frame(maxWidth:.infinity)
             }.padding(.bottom,lane == .details ? connectionGap : 0)
         }
         if lane != .controls {

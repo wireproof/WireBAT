@@ -1,5 +1,41 @@
 # WireBAT build history
 
+## Test build 0.19.80 (115)
+
+Save sizes separately per battery and layout. Horizontal starts at 110%, Circle at 105% and Cells at 100%. Adjust Circle ring width from 6 to 18 points in Battery Display.
+
+## Test build 0.19.79 (114)
+
+In landscape, keep Redodo commands under the gauge and start the right column with indicators. Preserve the portrait grid.
+
+## Test build 0.19.78 (113)
+
+Align Redodo commands and indicators in a four-column, two-row group with matching icons, values and spacing.
+
+## Test build 0.19.77 (112)
+
+Show the selected battery name in the header and Bluetooth activity under the connection state.
+
+## Test build 0.19.76 (111)
+
+Mix battery stats and supported control shortcuts in the widget grid. Show the estimated duration below charge when available.
+
+## Test build 0.19.75 (110)
+
+Show only the connection state above the custom battery name for Anker and Redodo.
+
+## Test build 0.19.74 (109)
+
+Match the WireBITE connection bar with Anker or Redodo status above the battery name and a compact action button. Show Output above Input on Anker. Move Wake, Discharge, Reserve and Override below the Redodo gauge.
+
+## Test build 0.19.73 (108)
+
+Give Anker a full-width connection row and pair input and output readings with AC and DC controls beside them.
+
+## Test build 0.19.72 (107)
+
+Show remaining runtime without the LEFT suffix on all gauges. Keep TO FULL and TO RESERVE for their respective estimates.
+
 ## Release 0.19.71 (106)
 
 Verified the circular gauge in portrait and landscape on iPhone 13 mini and iPhone 15 Pro simulators. The dashboard keeps all nine Redodo statistics or all six Anker ports in view at the default text size.

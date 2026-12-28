@@ -19,3 +19,12 @@ let acPack = WidgetPack(name:"AC",date:nil,percent:66,volts:nil,watts:62,cell:ni
 assert(acPack.flow(true) == "63 W" && acPack.flow(false) == "1 W")
 assert(old.flow(false) == "—")
 print("PASS widget directional power, simultaneous station flows and unavailable data")
+
+assert(acPack.eta == "1h 36m to full")
+assert(old.eta == nil)
+var runtimePack = acPack
+runtimePack.charging = false
+assert(runtimePack.eta == "1h 36m")
+runtimePack.toReserve = true
+assert(runtimePack.eta == "1h 36m to reserve")
+print("PASS widget ETA labels and absent estimates")

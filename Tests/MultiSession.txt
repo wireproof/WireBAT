@@ -32,6 +32,9 @@ deliver(cellsFrame,to:left)
 assert(hub.watch.data["charge"] as? String == "99%")
 assert(left.0.delegate!.epoch?.full == 100 && right.0.delegate!.epoch?.full == 200)
 assert(truck.0.delegate!.sample?.percent == 99)
+assert(truck.0.delegate!.activityLabel(at:Date()) == "Receiving data…")
+assert(truck.0.delegate!.activityLabel(at:Date().addingTimeInterval(2)) == "Ready")
+print("PASS Bluetooth activity returns to Ready after receiving data")
 capture.stop()
 let reopened = FieldLog()
 let savedFile = reopened.files(truck.0.identifier).first!
@@ -440,10 +443,10 @@ print("C300 session, six controls, fragmented telemetry and per-port history PAS
 
 assert(PackSample(normalFrame)!.indicators.dashboardOrder.map { $0.name } == ["Balance","BMS","Cells","Self-Heating"])
 let heating = HeatRange()
-for (cell,amps,live,label) in [(-20,10.0,true,"≈ Enabled"),(5,10,true,"≈ Enabled"),(6,11,true,"Normal"),(-21,11,true,"≈ Off"),(0,9.99,true,"≈ Off"),(0,-35,true,"≈ Off"),(0,10,false,"Cold")] {
+for (cell,amps,live,label) in [(-20,10.0,true,"≈ Enabled"),(5,10,true,"≈ Enabled"),(6,11,true,"Normal"),(-21,11,true,"Off"),(0,9.99,true,"Off"),(0,-35,true,"Off"),(0,10,false,"Cold")] {
     assert(heating.indicator(cell:cell,amps:amps,clear:true,live:live).value == label)
 }
-assert(HeatRange(low:-15,high:0,minimum:15).indicator(cell:0,amps:10,clear:true,live:true).value == "≈ Off")
+assert(HeatRange(low:-15,high:0,minimum:15).indicator(cell:0,amps:10,clear:true,live:true).value == "Off")
 assert(heating.indicator(cell:0,amps:15,clear:false,live:true).value == "—")
 print("PASS heating estimate, custom limits, cached readings and BMS warnings")
 

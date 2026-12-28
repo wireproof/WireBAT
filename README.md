@@ -1,17 +1,21 @@
 # WireBAT
 
 **Bluetooth battery monitoring for iPhone and Apple Watch**<br>
-iOS 17+ · watchOS 10+ · 0.19.71 (106)
+iOS 17+ · watchOS 10+ · 0.19.80 (115)
 
 WireBAT connects directly to nearby batteries over Bluetooth. Check how much power is coming in, see which ports are drawing it, and compare the latest reading with your history. No cloud account is required.
 
-[**Download the unsigned IPA**](https://github.com/wireproof/WireBAT/releases/download/v0.19.71/WireBAT-0.19.71-106-unsigned.ipa) · [Release notes and SHA-256 checksum](https://github.com/wireproof/WireBAT/releases/tag/v0.19.71)
+[**Download the unsigned IPA**](https://github.com/wireproof/WireBAT/releases/download/v0.19.80/WireBAT-0.19.80-115-unsigned.ipa) · [Release notes and SHA-256 checksum](https://github.com/wireproof/WireBAT/releases/tag/v0.19.80)
 
 For personal use. Sign the app and its embedded targets with your own provisioning profiles before installation.
 
 ![Anker SOLIX C300 with AC and DC controls, six port readings and a charge history chart](docs/screenshots/anker-landscape.jpg)
 
 [Dashboard gallery](#dashboard-gallery) · [Getting started](#getting-started) · [Build history](CHANGELOG.md) · [Testing and Bluetooth profiles](docs/technical-notes.md)
+
+## Battery display
+
+Open the selected battery’s settings and choose **Battery Display**. Horizontal defaults to **110%**, Circle to **105%**, and Cells to **100%**. Each layout remembers its own size per battery. Select **Circle** to preview and adjust **Ring Width** from 6 to 18 points.
 
 ## Getting started
 
@@ -81,6 +85,6 @@ The gauge turns gray while the frost still reflects the last recorded temperatur
 
 ## Building from source
 
-Open `WireBAT.xcodeproj` in Xcode. Configure signing for the app, widgets, Watch app and complications with your development team. Use a physical device for Bluetooth testing. The project definition is in [project.yml](project.yml).
+Open `WireBAT.xcodeproj` in Xcode. Configure signing for the app, widgets, Watch app and complications with your development team. Widget sharing depends on matching Keychain access groups. If you sign with a different app identifier prefix, build from source and update both group prefixes in `WidgetData.swift` to match your entitlements. Use a physical device for Bluetooth testing. The project definition is in [project.yml](project.yml).
 
 Build 99 passed 42 automated test groups. The simulations do not verify physical output switching. See the [technical notes](docs/technical-notes.md) for test commands, capture behavior and hardware validation limits.

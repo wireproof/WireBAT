@@ -14,6 +14,11 @@ struct WidgetPack: Codable, Equatable {
     var output: Int? = nil
     var duration: String? = nil
     var charging: Bool? = nil
+    var toReserve: Bool? = nil
+    var durationTitle:String { charging == true ? "To full" : toReserve == true ? "To reserve" : "Runtime" }
+    var eta:String? {
+        duration.map { charging == true || toReserve == true ? "\($0) \(durationTitle.lowercased())" : $0 }
+    }
     func flow(_ incoming:Bool) -> String {
         if station { return (incoming ? input : output).map { "\($0) W" } ?? "—" }
         return watts.map { String(format:"%.1f W",max(0,incoming ? $0 : -$0)) } ?? "—"
