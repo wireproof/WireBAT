@@ -2,6 +2,20 @@ import Network
 import SwiftUI
 import CoreBluetooth
 
+// Keep both Duo displays on their existing layout, including when rotated.
+enum PhoneDashboard {
+    static let enabled: Bool = {
+        #if targetEnvironment(simulator)
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+        #else
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: &system.machine) { String(decoding:$0.prefix { $0 != 0 },as:UTF8.self) }
+        #endif
+        return ["iPhone14,4","iPhone16,1","iPhone16,2"].contains(model)
+    }()
+}
+
 private let accent = lime
 private let signalBlue = Color(red:0.35,green:0.72,blue:1)
 private let alertRed = Color(red:1,green:0.30,blue:0.31)
@@ -115,32 +129,39 @@ extension View {
             NavigationStack {
             VStack(spacing: 0) {
                 GeometryReader { bounds in
-                    let rail = coverRail(bounds)
+                    let phone = PhoneDashboard.enabled
+                    let rail = phone ? EdgeInsets() : coverRail(bounds)
                     // Decide before the header and pager reduce the available height.
                     let landscape = DashboardLane.split(width:bounds.size.width,height:bounds.size.height)
                     let shortLandscape = landscape && bounds.size.height < 535
+                    // Reserve space for the home indicator and move the remaining
+                    // bottom margin below the entire connection row.
+                    let rowGap: CGFloat = phone && !radio.records.isEmpty
+                        ? min(16,max(0,bounds.safeAreaInsets.bottom - 16)) : 0
                     let compact = bounds.size.width < 535 && bounds.size.height > bounds.size.width && bounds.size.height >= 400 && bounds.size.height < 750
                     let coverPortrait = rail.trailing > 0
                     let narrow = coverPortrait && !extraWideCover
-                    let horizontal = !coverPortrait && settingsInHeader && (landscape || (compact && (radio.page == "add" || radio.records.isEmpty)))
-                    let pinned = coverPortrait || horizontal || (settingsInHeader && bounds.size.width >= 535 && bounds.size.height > bounds.size.width)
+                    let horizontal = !phone && !coverPortrait && settingsInHeader && (landscape || (compact && (radio.page == "add" || radio.records.isEmpty)))
+                    let pinned = (phone && settingsInHeader) || coverPortrait || horizontal || (settingsInHeader && bounds.size.width >= 535 && bounds.size.height > bounds.size.width)
                     // The cards already contribute 16 points of outer padding.
                     let compactInset = narrow ? max(0,rail.trailing - 4) : 0
-                    let headerInset: CGFloat = coverPortrait ? rail.trailing + 10 - compactInset : (horizontal ? 16 : 136)
+                    let headerInset: CGFloat = phone ? 12 : coverPortrait ? rail.trailing + 10 - compactInset : (horizontal ? 16 : 136)
                     VStack(spacing:0) {
                         if pinned {
                             ConsoleHeader(identity:radio.page,horizontal:horizontal)
                                 .environmentObject(radio)
                                 .environment(\.openBatterySettings, { settingsPack = selectedPack })
-                                .padding(.leading,16).padding(.trailing,headerInset)
-                                .frame(minHeight:max(horizontal ? 52 : 60,bounds.safeAreaInsets.top))
+                                .padding(.leading,phone ? 12 : 16).padding(.trailing,headerInset)
+                                .frame(minHeight:phone ? (landscape ? 44 : 50) : max(horizontal ? 52 : 60,bounds.safeAreaInsets.top))
                         }
                         GeometryReader { page in
                             batteryPages(size:page.size,rail:narrow ? EdgeInsets() : rail)
                             .environment(\.pinnedConsoleHeader,pinned)
                             .environment(\.insideLandscape,landscape)
                             .environment(\.shortLandscape,shortLandscape)
-                            .environment(\.landscapeHeaderInsets,landscape && !horizontal ? bounds.safeAreaInsets : EdgeInsets())
+                            .environment(\.phonePageHeight,phone ? page.size.height - rowGap : 0)
+                            .environment(\.connectionGap,rowGap)
+                            .environment(\.landscapeHeaderInsets,landscape && !phone && !horizontal ? bounds.safeAreaInsets : EdgeInsets())
                             .environment(\.openBatterySettings, settingsInHeader ? { settingsPack = selectedPack } : nil)
                             .onPreferenceChange(HistoryZone.self) { if target == nil { swipeZone = $0 } }
                             .contentShape(Rectangle())
@@ -181,9 +202,9 @@ extension View {
                     }
                     .padding(.trailing,compactInset)
                     .toolbar(settingsInHeader || coverPortrait ? .hidden : .visible,for:.navigationBar)
-                    .padding(.bottom,pinned || landscape || compact || rail.leading + rail.trailing > 0 ? -max(0,bounds.safeAreaInsets.bottom - 10) : 0)
+                    .padding(.bottom,phone ? -rowGap : pinned || landscape || compact || rail.leading + rail.trailing > 0 ? -max(0,bounds.safeAreaInsets.bottom - 10) : 0)
                     .statusBarHidden(horizontal)
-                    .ignoresSafeArea(.container, edges: horizontal || coverPortrait ? [.top,.horizontal] : pinned ? .top : (landscape || rail.leading + rail.trailing > 0 ? .horizontal : []))
+                    .ignoresSafeArea(.container, edges: phone ? [] : horizontal || coverPortrait ? [.top,.horizontal] : pinned ? .top : (landscape || rail.leading + rail.trailing > 0 ? .horizontal : []))
                 }
             }.background(background)
             .navigationBarTitleDisplayMode(.inline)
@@ -287,6 +308,8 @@ struct HeatPreferences: DynamicProperty {
 extension EnvironmentValues {
     @Entry var insideLandscape = false
     @Entry var shortLandscape = false
+    @Entry var phonePageHeight: CGFloat = 0
+    @Entry var connectionGap: CGFloat = 0
 }
 
 private extension EnvironmentValues {
@@ -343,7 +366,7 @@ private struct ConsoleHeader: View {
                                 .frame(width:44,height:44).contentShape(Rectangle())
                         }.accessibilityLabel("Battery settings")
                     }
-                    Button { radio.page = "add" } label: { Image(systemName:"plus.circle.fill").font(.title2) }
+                    Button { radio.page = "add" } label: { Image(systemName:"plus.circle.fill").font(.title2).frame(minWidth:PhoneDashboard.enabled ? 44 : nil,minHeight:PhoneDashboard.enabled ? 44 : nil).contentShape(Rectangle()) }
                         .accessibilityLabel("Add Battery")
                 }
     }
@@ -471,6 +494,8 @@ private struct PackPage: View {
     @AppStorage private var swipeHistory: Bool
     @Environment(\.openBatterySettings) private var headerSettings
     @Environment(\.insideLandscape) private var splitDashboard
+    @Environment(\.connectionGap) private var connectionGap
+    @Environment(\.phonePageHeight) private var phoneHeight
     @Environment(\.shortLandscape) private var shortLandscape
     @Environment(\.landscapeHeaderInsets) private var landscapeHeaderInsets
     @Environment(\.pinnedConsoleHeader) private var pinnedHeader
@@ -557,7 +582,7 @@ private struct PackPage: View {
                     .frame(maxWidth:.infinity,alignment:.leading)
                         .frame(height:44)
                 }
-            }.padding(.horizontal,10).padding(.vertical,16).frame(maxWidth:.infinity,alignment:.leading)
+            }.padding(.horizontal,PhoneDashboard.enabled ? 8 : 10).padding(.vertical,PhoneDashboard.enabled ? 6 : 16).frame(maxWidth:.infinity,alignment:.leading)
              .background(surface,in:RoundedRectangle(cornerRadius:18))
             if item.brand == .redodo {
                 RedodoSwitches(radio:radio,id:item.id,connected:current,quick:true).frame(maxWidth:.infinity)
@@ -567,7 +592,7 @@ private struct PackPage: View {
             }
         }.padding(.leading,coverInsets.leading)
                              .padding(.trailing,max(0,coverInsets.trailing - 12))
-                             .padding(.bottom,coverInsets.trailing > 0 && headerSettings == nil ? 15 : 0)
+                             .padding(.bottom,coverInsets.trailing > 0 && headerSettings == nil ? 15 : connectionGap)
     }
     var current: Bool { record != nil && radio.active?.identifier == record?.id }
     var body: some View {
@@ -602,6 +627,10 @@ private struct PackPage: View {
         let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
         // Keep the next section below the initial viewport on the inner display.
         let groupSpacing: CGFloat = {
+            if PhoneDashboard.enabled {
+                if shortLandscape { return 9 }
+                return min(19,max(13,13 + (phoneHeight - 650) / 5))
+            }
             if cover || shortLandscape { return 8 }
             if lane == .controls && (record?.brand == .anker || record?.brand == .redodo) { return 24 }
             if lane == .combined && pinnedHeader && insidePortrait && record?.brand == .anker { return 17 }
@@ -665,13 +694,16 @@ private struct PackPage: View {
                                 }
                             }
                             let showIndicators = item.brand == .redodo && !shortLandscape ? lane != .details : lane != .controls
-                            if showIndicators { IndicatorRow(sample:sample,cached:!live,id:item.id) }
+                            if showIndicators {
+                                IndicatorRow(sample:sample,cached:!live,id:item.id)
+                                    .padding(.bottom,lane == .details ? connectionGap : 0)
+                            }
                             if lane != .details && item.brand == .redodo { controlNotices(item) }
                             if lane == .controls && item.brand == .redodo {
                                 cellReadings(sample,live:live,grid:true)
                             }
                             if lane != .controls {
-                                LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:item.brand == .redodo ? 3 : (wide ? 4 : 2)), spacing: 12) {
+                                LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:item.brand == .redodo ? 3 : (wide ? 4 : 2)), spacing: PhoneDashboard.enabled && shortLandscape ? 6 : 12) {
                                     if let r = sample.redodo {
                                         metric("Output", String(format: "%.2f V",r.output), "bolt.horizontal")
                                     } else {
@@ -756,12 +788,17 @@ private struct PackPage: View {
         .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,scale:iconSize / 100,insideScreen:insidePortrait || (splitDashboard && !shortLandscape)))
 
     }
+    // Divide extra landscape height between the top and bottom of three rows.
+    private var metricInset: CGFloat {
+        guard PhoneDashboard.enabled else { return 16 }
+        return shortLandscape ? 9 + max(0,phoneHeight-286)/6 : 11
+    }
     private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .center, spacing: PhoneDashboard.enabled ? 5 : 10) {
             Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
             Text(value).font(.headline.monospacedDigit())
         }.lineLimit(1).minimumScaleFactor(0.68)
-         .frame(maxWidth:.infinity).padding(.vertical,16).padding(.horizontal,5)
+         .frame(maxWidth:.infinity).padding(.vertical,metricInset).padding(.horizontal,5)
          .background(surface,in:RoundedRectangle(cornerRadius:18))
     }
 }
@@ -1155,12 +1192,16 @@ struct DialPanel<Content: View>: View {
     var coldLimit: Int? = nil
     @AppStorage("useCelsius") private var celsius = false
     @Environment(\.gaugeStyle) private var gauge
+    @Environment(\.shortLandscape) private var short
+    @Environment(\.phonePageHeight) private var phoneHeight
     @ViewBuilder let content: (CGFloat) -> Content
 
     var body: some View {
         let heightScale: CGFloat = gauge.layout == .horizontal || (gauge.layout == .circle && gauge.insideScreen) ? 1.12 : 1
-        Color.clear.aspectRatio(1.78 / heightScale,contentMode:.fit)
-            .frame(maxWidth:460)
+        // Reserve the same portrait footprint when changing gauge style.
+        let cardScale: CGFloat = PhoneDashboard.enabled && !short ? 1 : heightScale
+        Color.clear.aspectRatio(1.78 / cardScale,contentMode:.fit)
+            .frame(maxWidth:PhoneDashboard.enabled && short ? max(180,(phoneHeight - 150) * 1.78 / heightScale) : 460)
             .frame(maxWidth:.infinity)
             .overlay {
                 GeometryReader { geometry in
@@ -1188,7 +1229,7 @@ struct DialPanel<Content: View>: View {
                         }.lineLimit(1).minimumScaleFactor(0.65)
                     }.frame(width:geometry.size.width,height:geometry.size.height)
                 }
-            }.card()
+            }.card(vertical:PhoneDashboard.enabled && short ? 8 : 16)
     }
 }
 
@@ -1412,10 +1453,10 @@ private struct EmergencyControl: View {
                                     if !quick { Image(systemName:"bolt.shield.fill").font(.title2) }
                                     Text(quick ? "Emergency\nDischarge" : "Emergency Discharge").font(quick ? .caption.bold() : .subheadline.bold()).lineLimit(quick ? 2 : 1).minimumScaleFactor(0.65).padding(.horizontal,quick ? 6 : 4)
                                     if ready && !quick { Text("Review").font(.caption2) }
-                                }.frame(maxWidth:.infinity,minHeight:quick ? 62 : 112).contentShape(Rectangle())
+                                }.frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112).contentShape(Rectangle())
                             }.disabled(!ready)
                         }
-                    }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:quick ? 62 : 112)
+                    }.multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
                     .buttonStyle(.plain).foregroundStyle(ready ? alertRed : Color.gray)
                     .background((ready ? alertRed : Color.gray).opacity(ready ? 0.22 : 0.12),in:RoundedRectangle(cornerRadius:14))
                     .onChange(of:phase) { _,_ in intent = nil }
@@ -1468,7 +1509,7 @@ private struct RedodoSwitches: View {
                                 .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
                         }.disabled(!ready).accessibilityLabel("Confirm " + title + (action.target ? " on" : " off"))
                     }.font(.system(size:18,weight:.bold)).buttonStyle(.plain)
-                }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? 62 : 112)
+                }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
                     .background(surface,in:shape).overlay(shape.stroke(action.target ? lime.opacity(0.5) : Color.red.opacity(0.55)))
             } else {
                 Button {
@@ -1479,7 +1520,7 @@ private struct RedodoSwitches: View {
                         if !quick { Image(systemName:wake ? "sunrise.fill" : reserve ? "battery.25percent" : "bolt.horizontal.fill").font(.title3).foregroundStyle(color) }
                         Text(title).foregroundStyle(quick ? activeTint : Color.primary).font(quick ? .caption.bold() : .subheadline.bold()).lineLimit(1).minimumScaleFactor(0.75)
                         if !wake, let state { Text(state ? "ON" : "OFF").font(.caption.bold()).foregroundStyle(quick ? Color.white : color) }
-                    }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? 62 : 112)
+                    }.padding(quick ? 6 : 10).frame(maxWidth:.infinity,minHeight:quick ? (PhoneDashboard.enabled ? 50 : 62) : 112)
                         .outputButtonSurface(activeTint,quick:quick)
                 }.buttonStyle(.plain).disabled(!ready).accessibilityHint("Requires confirmation")
             }
@@ -1656,7 +1697,7 @@ private struct IndicatorRow: View {
                             Text(item.name).font(.caption2.bold())
                             Text(item.value).font(.caption2.monospacedDigit()).foregroundStyle(tint)
                         }.lineLimit(1).minimumScaleFactor(0.6)
-                         .frame(maxWidth:.infinity).padding(.vertical,10)
+                         .frame(maxWidth:.infinity).padding(.vertical,PhoneDashboard.enabled ? 6 : 10)
                          .background(surface,in:shape)
                          .overlay(shape.fill(tint.opacity(selection == index ? 0.13 : 0.045)))
                          .overlay(shape.stroke(tint.opacity(selection == index ? 0.65 : 0.20)))

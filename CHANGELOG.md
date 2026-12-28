@@ -1,5 +1,17 @@
 # WireBAT build history
 
+## Release 0.19.71 (106)
+
+Verified the circular gauge in portrait and landscape on iPhone 13 mini and iPhone 15 Pro simulators. The dashboard keeps all nine Redodo statistics or all six Anker ports in view at the default text size.
+
+## Test build 0.19.70 (105)
+
+Move spare space below the pager to the gap below the top groups in both columns on iPhone 13 mini, 15 Pro and 15 Pro Max for all gauge styles.
+
+## Test build 0.19.69 (104)
+
+Fit the portrait and landscape dashboards to iPhone 13 mini, 15 Pro and 15 Pro Max. Keep the header inside the safe area and place confirmation actions side by side on these phones.
+
 ## Test build 0.19.68 (103)
 
 Show USB-C1, USB-C2, USB-C3 and USB-A on Anker port cards.

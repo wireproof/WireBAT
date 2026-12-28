@@ -1,11 +1,11 @@
 # WireBAT
 
 **Bluetooth battery monitoring for iPhone and Apple Watch**<br>
-iOS 17+ · watchOS 10+ · 0.19.64 (99)
+iOS 17+ · watchOS 10+ · 0.19.71 (106)
 
 WireBAT connects directly to nearby batteries over Bluetooth. Check how much power is coming in, see which ports are drawing it, and compare the latest reading with your history. No cloud account is required.
 
-[**Download the unsigned IPA**](https://github.com/wireproof/WireBAT/releases/download/v0.19.64/WireBAT-0.19.64-99-unsigned.ipa) · [Release notes and SHA-256 checksum](https://github.com/wireproof/WireBAT/releases/tag/v0.19.64)
+[**Download the unsigned IPA**](https://github.com/wireproof/WireBAT/releases/download/v0.19.71/WireBAT-0.19.71-106-unsigned.ipa) · [Release notes and SHA-256 checksum](https://github.com/wireproof/WireBAT/releases/tag/v0.19.71)
 
 For personal use. Sign the app and its embedded targets with your own provisioning profiles before installation.
 
@@ -21,6 +21,10 @@ For personal use. Sign the app and its embedded targets with your own provisioni
 4. Open **Settings → Battery Display** to choose a gauge, adjust its size, or preview temperature and charging effects.
 
 ## Dashboard gallery
+
+On iPhone 13 mini, 15 Pro and 15 Pro Max, rotate to landscape to put the gauge and controls beside the readings. In portrait, the readings sit below the gauge. Choose Circle or Horizontal in each battery’s settings. The Duo keeps its separate cover and inside layouts.
+
+The iPhone 13 mini and 15 Pro simulator checks used saved readings in both orientations. A gray gauge shows the last reading while disconnected.
 
 | Redodo Deep Cycle | Anker SOLIX C300 AC |
 | --- | --- |

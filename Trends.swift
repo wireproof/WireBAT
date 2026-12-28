@@ -300,6 +300,8 @@ struct Trends: View {
 
 struct StationPanel: View {
     @Environment(\.shortLandscape) private var short
+    @Environment(\.connectionGap) private var connectionGap
+    @Environment(\.phonePageHeight) private var phoneHeight
     @Environment(\.insideLandscape) private var insideLandscape
     @ObservedObject var radio:Radio
     let id:UUID
@@ -376,14 +378,20 @@ struct StationPanel: View {
             if let change = pending, change.op == op, change.expiry > now,
                change.session == radio.stationSession, change.expected == state {
                 VStack(spacing:0) {
-                    Text("Confirm?")
-                        .font(.system(size:14,weight:.semibold)).foregroundStyle(.white)
-                        .frame(height:18).offset(y:4)
-                        .accessibilityLabel("Confirm " + change.title + "?")
-                    HStack(spacing:8) {
+                    if !PhoneDashboard.enabled {
+                        Text("Confirm?")
+                            .font(.system(size:14,weight:.semibold)).foregroundStyle(.white)
+                            .frame(height:18).offset(y:4)
+                            .accessibilityLabel("Confirm " + change.title + "?")
+                    }
+                    HStack(spacing:PhoneDashboard.enabled ? 3 : 8) {
                         Button { pending = nil } label: {
                             confirmationIcon("xmark", .white)
                         }.accessibilityLabel("Cancel")
+                        if PhoneDashboard.enabled {
+                            Text(change.title + "?").font(.caption2.bold()).foregroundStyle(.white)
+                                .lineLimit(1).minimumScaleFactor(0.75).frame(width:42)
+                        }
                         Button {
                             guard pending?.expiry == change.expiry, Date() < change.expiry else { return }
                             pending = nil
@@ -392,8 +400,8 @@ struct StationPanel: View {
                             confirmationIcon("checkmark", lime)
                         }.accessibilityLabel("Confirm " + change.title)
                     }.buttonStyle(.plain)
-                }.padding(.horizontal,10)
-                    .frame(maxWidth:.infinity).frame(height:62)
+                }.padding(.horizontal,PhoneDashboard.enabled ? 5 : 10)
+                    .frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
                     .background(Color(white:0.075),in:shape)
                     .overlay(shape.strokeBorder(lime.opacity(0.55),lineWidth:1))
             } else {
@@ -407,7 +415,7 @@ struct StationPanel: View {
                         Text(reading(key))
                             .font(.subheadline.bold()).monospacedDigit().foregroundStyle(.white)
                             .lineLimit(1).minimumScaleFactor(0.65)
-                    }.padding(.horizontal,28).frame(maxWidth:.infinity).frame(height:62)
+                    }.padding(.horizontal,PhoneDashboard.enabled ? 12 : 28).frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
                      .outputButtonSurface(ready ? tint : Color.gray,
                                           fill:ready ? (on ? 0.19 : 0) : 0.025,
                                           border:ready ? (on ? 0.5 : 0.36) : 0.12)
@@ -415,7 +423,7 @@ struct StationPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityHint("Requires confirmation")
             }
-        }.frame(maxWidth:.infinity).frame(height:62)
+        }.frame(maxWidth:.infinity).frame(height:PhoneDashboard.enabled ? 52 : 62)
          .tint(color).disabled(state != 0 && state != 1)
     }
     var quickOutputs:some View {
@@ -452,6 +460,10 @@ struct StationPanel: View {
     var body:some View {
         if outputsOnly { quickOutputs } else { dashboard }
     }
+    private var portInset: CGFloat {
+        guard PhoneDashboard.enabled else { return short ? 5 : 12 }
+        return short ? 10 + max(0,phoneHeight-286)/4 : 10
+    }
     @ViewBuilder private var dashboard:some View {
         let history = StationGraph(compact:swipe,celsius:celsius,points:radio.logs[id] ?? []).card(vertical:swipe ? 6 : 16)
         if lane != .details {
@@ -474,9 +486,9 @@ struct StationPanel: View {
                     VStack(alignment:.center,spacing:8) {
                         Label(k == 173 ? "Input" : "Output",systemImage:k == 173 ? "arrow.down.left" : "arrow.up.right").font(.caption).foregroundStyle(k == 173 ? lime : Color.cyan)
                         Text(reading(k)).font(.title2.bold().monospacedDigit())
-                    }.frame(maxWidth:.infinity,alignment:.center).card()
+                    }.frame(maxWidth:.infinity,alignment:.center).card(vertical:PhoneDashboard.enabled ? 8 : 16)
                 }
-            }
+            }.padding(.bottom,lane == .details ? connectionGap : 0)
         }
         if lane != .controls {
             if lane == .details && !short { history }
@@ -493,7 +505,7 @@ struct StationPanel: View {
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
                     }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
-                     .padding(.vertical,short ? 5 : 12).padding(.horizontal,4)
+                     .padding(.vertical,portInset).padding(.horizontal,4)
                      .background(Color(white:0.08),in:RoundedRectangle(cornerRadius:14))
                      .accessibilityElement(children:.combine)
                 }
