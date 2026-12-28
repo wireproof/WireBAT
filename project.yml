@@ -16,13 +16,13 @@ targets:
     settings:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat
-      DEVELOPMENT_TEAM: KTV9W3H439
+
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Find nearby battery controllers and read battery information locally."
       INFOPLIST_KEY_UILaunchScreen_Generation: YES
       INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
-      CURRENT_PROJECT_VERSION: 99
-      MARKETING_VERSION: "0.19.64"
+      CURRENT_PROJECT_VERSION: 103
+      MARKETING_VERSION: "0.19.68"
       SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1"
     dependencies:
@@ -41,13 +41,13 @@ targets:
     settings:
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.watchkitapp
-      DEVELOPMENT_TEAM: KTV9W3H439
+
       GENERATE_INFOPLIST_FILE: YES
       INFOPLIST_KEY_CFBundleDisplayName: WireBAT
       INFOPLIST_KEY_WKApplication: YES
       INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.wireproof.wirebat
-      CURRENT_PROJECT_VERSION: 99
-      MARKETING_VERSION: "0.19.64"
+      CURRENT_PROJECT_VERSION: 103
+      MARKETING_VERSION: "0.19.68"
       SWIFT_VERSION: "5.0"
       SKIP_INSTALL: YES
   WireBATWidgets:
@@ -66,9 +66,9 @@ targets:
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.widgets
       CODE_SIGN_ENTITLEMENTS: WireBATWidgets.entitlements
-      DEVELOPMENT_TEAM: KTV9W3H439
-      CURRENT_PROJECT_VERSION: 99
-      MARKETING_VERSION: "0.19.64"
+
+      CURRENT_PROJECT_VERSION: 103
+      MARKETING_VERSION: "0.19.68"
       SWIFT_VERSION: "5.0"
       TARGETED_DEVICE_FAMILY: "1"
       SKIP_INSTALL: YES
@@ -83,9 +83,9 @@ targets:
       INFOPLIST_FILE: WidgetsInfo.plist
       PRODUCT_BUNDLE_IDENTIFIER: com.wireproof.wirebat.watchkitapp.complications
       CODE_SIGN_ENTITLEMENTS: WireBATComplications.entitlements
-      DEVELOPMENT_TEAM: KTV9W3H439
-      CURRENT_PROJECT_VERSION: 99
-      MARKETING_VERSION: "0.19.64"
+
+      CURRENT_PROJECT_VERSION: 103
+      MARKETING_VERSION: "0.19.68"
       SWIFT_VERSION: "5.0"
       SKIP_INSTALL: YES
       APPLICATION_EXTENSION_API_ONLY: YES

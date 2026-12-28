@@ -409,8 +409,8 @@ struct StationPanel: View {
                             .lineLimit(1).minimumScaleFactor(0.65)
                     }.padding(.horizontal,28).frame(maxWidth:.infinity).frame(height:62)
                      .outputButtonSurface(ready ? tint : Color.gray,
-                                          fill:ready ? (on ? 0.19 : 0.065) : 0.025,
-                                          border:ready ? (on ? 0.5 : 0.22) : 0.12)
+                                          fill:ready ? (on ? 0.19 : 0) : 0.025,
+                                          border:ready ? (on ? 0.5 : 0.36) : 0.12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Requires confirmation")
@@ -479,6 +479,7 @@ struct StationPanel: View {
             }
         }
         if lane != .controls {
+            if lane == .details && !short { history }
             if !insideLandscape {
                 Text("PORT STATUS").font(.caption.bold()).tracking(1.2).foregroundStyle(lime)
                     .frame(maxWidth:.infinity)
@@ -488,7 +489,7 @@ struct StationPanel: View {
                     VStack(spacing:5) {
                         Image(systemName:i == 5 ? "sun.max" : i == 2 ? "powerplug" : "cable.connector")
                             .foregroundStyle(i == 5 || i == 2 ? lime : Color.cyan)
-                        Text(i == 5 ? "Solar" : i == 2 ? "AC" : i >= 6 ? String(StationReading.labels[i].dropFirst(4)) : StationReading.labels[i])
+                        Text(i == 5 ? "Solar" : i == 2 ? "AC" : StationReading.labels[i])
                             .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                         Text(reading(StationReading.ports[i])).font(.title3.bold().monospacedDigit())
                     }.lineLimit(1).minimumScaleFactor(0.65).frame(maxWidth:.infinity)
@@ -497,7 +498,7 @@ struct StationPanel: View {
                      .accessibilityElement(children:.combine)
                 }
             }
-            if lane == .details { history }
+            if lane == .details && short { history }
         }
         if lane != .details { controls }
         if lane != .controls {

@@ -582,7 +582,7 @@ private struct PackPage: View {
                     }.padding(.horizontal,14)
                 }
             } else {
-                column(.combined,wide:wide)
+                column(.combined,wide:wide,insidePortrait:proxy.size.width >= 535 && !wide)
             }
         }
     }
@@ -596,12 +596,19 @@ private struct PackPage: View {
         }
     }
 
-    private func column(_ lane:DashboardLane,wide:Bool) -> some View {
+    private func column(_ lane:DashboardLane,wide:Bool,insidePortrait:Bool = false) -> some View {
         let cover = lane == .combined && (coverInsets.leading + coverInsets.trailing > 0)
         let swipe = swipeHistory && lane == .combined
         let layout = wide ? AnyLayout(HStackLayout(alignment:.center,spacing:12)) : AnyLayout(VStackLayout(spacing:16))
+        // Keep the next section below the initial viewport on the inner display.
+        let groupSpacing: CGFloat = {
+            if cover || shortLandscape { return 8 }
+            if lane == .controls && (record?.brand == .anker || record?.brand == .redodo) { return 24 }
+            if lane == .combined && pinnedHeader && insidePortrait && record?.brand == .anker { return 17 }
+            return lane == .combined && !pinnedHeader ? 16 : 12
+        }()
         return ScrollView {
-            VStack(alignment:.leading,spacing:cover || shortLandscape ? 8 : (lane == .combined && !pinnedHeader ? 16 : 12)) {
+            VStack(alignment:.leading,spacing:groupSpacing) {
                 if lane == .combined && !pinnedHeader {
                     ConsoleHeader(identity:record?.id.uuidString ?? "add").padding(coverInsets).padding(landscapeHeaderInsets)
                 }
@@ -631,7 +638,7 @@ private struct PackPage: View {
                         let display = dashboard(item)
                         if let sample = display {
                             let history = Trends(redodo:sample.redodo != nil,seriesCount:sample.seriesCount,ampLimit:Double(ampLimit),points:radio.logs[item.id] ?? [],saveError:radio.logErrors.contains(item.id),compact:swipe).card(vertical:swipe ? 6 : 16)
-                            if lane == .details && item.brand != .redodo { history }
+                            if lane == .details && (!shortLandscape || item.brand != .redodo) { history }
                             if lane != .details, live, let pack = sample.redodo {
                                 TimelineView(.periodic(from:.now,by:1)) { tick in
                                     if let title = pack.liveNotice(at:tick.date) {
@@ -665,15 +672,19 @@ private struct PackPage: View {
                             }
                             if lane != .controls {
                                 LazyVGrid(columns: Array(repeating:GridItem(.flexible()),count:item.brand == .redodo ? 3 : (wide ? 4 : 2)), spacing: 12) {
-                                    metric("Pack Voltage", String(format: "%.2f V", sample.volts), "bolt")
                                     if let r = sample.redodo {
                                         metric("Output", String(format: "%.2f V",r.output), "bolt.horizontal")
                                     } else {
+                                        metric("Pack Voltage", String(format: "%.2f V", sample.volts), "bolt")
                                         metric("Avg. Cell", String(format:"%.3f V",sample.volts/Double(sample.seriesCount)), "bolt.horizontal")
                                     }
                                     metric("Current", String(format: "%.2f A", sample.amps), "waveform.path")
                                     metric("Power", String(format: "%.1f W", sample.watts), "bolt.fill")
-                                    if sample.redodo == nil && sample.capacityValid {
+                                    if let r = sample.redodo {
+                                        metric("Pack Voltage", String(format: "%.2f V", sample.volts), "bolt")
+                                        metric("Est. Remaining",sample.capacityValid ? String(format:"%.2f Ah",sample.estimatedRemaining) : "—","battery.75percent")
+                                        metric("Health", "\(r.health)%", "heart.fill")
+                                    } else if sample.capacityValid {
                                         metric("Est. Remaining",String(format:"%.2f Ah",sample.estimatedRemaining),"battery.75percent")
                                         metric(item.brand == .elite ? "Rated Capacity" : "Full Capacity",String(format:"%.2f Ah",sample.full),"battery.100percent")
                                     } else if item.brand == .elite {
@@ -688,23 +699,18 @@ private struct PackPage: View {
                                     if sample.temperatures.count % 2 == 1 {
                                         metric("Cell Count",String(sample.seriesCount),"square.grid.2x2")
                                     }
-                                    if sample.redodo != nil {
-                                        metric("Est. Remaining",sample.capacityValid ? String(format:"%.2f Ah",sample.estimatedRemaining) : "—","battery.75percent")
-                                    }
                                     if let cycles = sample.cycles {
                                         metric("Cycles", String(cycles), "repeat")
                                     } else {
                                         metric("Cell Spread","\(sample.spread) mV","scalemass")
                                     }
-                                    if let r = sample.redodo {
-                                        metric("Health", "\(r.health)%", "heart.fill")
-                                    } else if sample.capacityValid {
+                                    if sample.redodo == nil && sample.capacityValid {
                                         metric("Est. Energy",String(format:"%.0f Wh",sample.estimatedRemaining * sample.volts),"bolt.batteryblock")
                                     }
                                 }
                                 if lane == .combined && !swipe { history }
                                 if lane == .details && item.brand == .redodo {
-                                    history
+                                    if shortLandscape { history }
                                 } else {
                                     cellReadings(sample,live:live,grid:gauge != .cells)
                                 }
@@ -747,7 +753,7 @@ private struct PackPage: View {
         }
         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         .environment(\.chargeTheme,theme)
-        .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,scale:iconSize / 100))
+        .environment(\.gaugeStyle,GaugeChoice(layout:gauge,bars:bars,scale:iconSize / 100,insideScreen:insidePortrait || (splitDashboard && !shortLandscape)))
 
     }
     private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
@@ -857,6 +863,7 @@ struct GaugeChoice: EnvironmentKey {
     let layout: GaugeLayout
     let bars: Bool
     var scale: CGFloat = 1
+    var insideScreen = false
     static let defaultValue = GaugeChoice(layout:.circle,bars:true)
 }
 extension EnvironmentValues {
@@ -1151,7 +1158,7 @@ struct DialPanel<Content: View>: View {
     @ViewBuilder let content: (CGFloat) -> Content
 
     var body: some View {
-        let heightScale: CGFloat = gauge.layout == .horizontal ? 1.12 : 1
+        let heightScale: CGFloat = gauge.layout == .horizontal || (gauge.layout == .circle && gauge.insideScreen) ? 1.12 : 1
         Color.clear.aspectRatio(1.78 / heightScale,contentMode:.fit)
             .frame(maxWidth:460)
             .frame(maxWidth:.infinity)
@@ -1623,7 +1630,7 @@ private struct IndicatorRow: View {
         case "Self-Heating":
             switch item.value {
             case "Normal": return .green
-            case "Cold", "≈ Off", "Off": return signalBlue
+            case "Cold", "Off": return signalBlue
             case "≈ Enabled", "Enabled": return startOrange
             default: return .secondary
             }
@@ -3114,7 +3121,7 @@ struct HeatRange {
             value = "≈ Enabled"
             detail = "Estimated from cell temperature and net charging current."
         } else if cell <= high {
-            value = "≈ Off"
+            value = "Off"
             detail = cell < low ? "Below the configured heating range." : "Below the minimum charging current. Discharge alone cannot identify heater activity."
         } else {
             value = "Normal"

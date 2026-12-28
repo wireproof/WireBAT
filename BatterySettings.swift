@@ -261,7 +261,7 @@ private struct HeatingSettings: View {
         } header: {
             Text("Self-heating estimate")
         } footer: {
-            Text("≈ marks an estimate. Enabled appears within the temperature range when net charging current meets the minimum. Discharge alone cannot confirm heating. These settings only change this battery’s indicator. The BMS controls heating automatically.")
+            Text("Off and ≈ Enabled are estimates. Enabled appears within the temperature range when net charging current meets the minimum. Discharge alone cannot confirm heating. These settings only change this battery’s indicator. The BMS controls heating automatically.")
         }
     }
 }

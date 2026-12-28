@@ -1,5 +1,21 @@
 # WireBAT build history
 
+## Test build 0.19.68 (103)
+
+Show USB-C1, USB-C2, USB-C3 and USB-A on Anker port cards.
+
+## Test build 0.19.67 (102)
+
+Match circle and horizontal gauge card heights on the inner display. Group Redodo output, capacity and temperature readings by row. Show History first in the right column on the inner landscape display.
+
+## Test build 0.19.66 (101)
+
+Outline idle Anker AC and DC buttons without a tinted fill. Space the inner dashboard groups so Device Controls and Cell Voltages start below the fold.
+
+## Test build 0.19.65 (100)
+
+Show Off on the Self-Heating tile without the approximation symbol.
+
 ## Test build 0.19.64 (99)
 
 Keep decorative overlays out of hit testing. Restore original Anker labels and distinguish unavailable, ready and active output buttons.
